@@ -21,7 +21,6 @@ DEPENDENCIES = [
     {"package": "Uvicorn", "version": "0.32.1", "spdx": "BSD-3-Clause", "role": "ASGI server"},
     {"package": "Pydantic", "version": "2.10.3", "spdx": "MIT", "role": "Request validation"},
     {"package": "pytest", "version": "8.3.4", "spdx": "MIT", "role": "Verifier runner"},
-    {"package": "httpx", "version": "0.28.1", "spdx": "BSD-3-Clause", "role": "Test client transport"},
     {"package": "Playwright", "version": "1.49.1", "spdx": "Apache-2.0", "role": "Optional deployed browser check"},
     {"package": "Node.js", "version": "22", "spdx": "MIT", "role": "Frontend build runtime"},
     {"package": "React", "version": "18.3.1", "spdx": "MIT", "role": "Workbench UI"},

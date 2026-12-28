@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-28T18:14:36.393805+00:00",
+  "generated_at": "2026-12-28T18:17:58.325086+00:00",
   "repository_license": "MIT",
   "copyleft_dependencies": [],
   "dependencies": [
@@ -32,12 +32,6 @@
       "version": "8.3.4",
       "spdx": "MIT",
       "role": "Verifier runner"
-    },
-    {
-      "package": "httpx",
-      "version": "0.28.1",
-      "spdx": "BSD-3-Clause",
-      "role": "Test client transport"
     },
     {
       "package": "Playwright",

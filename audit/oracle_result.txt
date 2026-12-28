@@ -1,14 +1,8 @@
 Reference solution run
-generated_at: 2026-12-28T18:14:17.690503+00:00
-command: /tmp/bb19239-venv/bin/python -m pytest verifier -q -p no:cacheprovider
+generated_at: 2026-12-28T18:17:49.839309+00:00
+command: /tmp/bb19239-clean-venv/bin/python -m pytest verifier -q -p no:cacheprovider
 expected: exit 0
 exit_code: 0
 
 ........................s...                                             [100%]
-=============================== warnings summary ===============================
-../../bb19239-venv/lib/python3.12/site-packages/starlette/testclient.py:40
-  /tmp/bb19239-venv/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
-    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
-
--- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
-27 passed, 1 skipped, 1 warning in 1.23s
+27 passed, 1 skipped in 1.40s

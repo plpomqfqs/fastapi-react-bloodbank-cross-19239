@@ -2,7 +2,7 @@
 
 import threading
 
-from fastapi.testclient import TestClient
+from conftest import AsgiClient
 
 
 def test_ten_way_race_for_rare_unit_yields_one_hold(app):
@@ -10,7 +10,7 @@ def test_ten_way_race_for_rare_unit_yields_one_hold(app):
     barrier = threading.Barrier(10)
 
     def attempt(index):
-        client = TestClient(app)
+        client = AsgiClient(app)
         barrier.wait(timeout=10)
         response = client.post(
             "/api/v1/reservations",
@@ -32,6 +32,6 @@ def test_ten_way_race_for_rare_unit_yields_one_hold(app):
         thread.join(timeout=30)
 
     assert sorted(outcomes) == [201] + [409] * 9
-    client = TestClient(app)
+    client = AsgiClient(app)
     assert client.get("/api/v1/units/U-0001").json()["status"] == "RESERVED"
     assert client.get("/api/v1/custody").json()["total"] == 0

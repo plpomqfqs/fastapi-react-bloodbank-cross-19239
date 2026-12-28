@@ -1,9 +1,9 @@
 Compliance scan for fastapi_react_bloodbank_cross_19239
-generated_at: 2026-12-28T18:14:36.393805+00:00
+generated_at: 2026-12-28T18:17:58.325086+00:00
 files_scanned: 44
 secret_pattern_hits: 0
 copyleft_manifest_hits: 0
-declared_dependencies: 16
+declared_dependencies: 15
 copyleft_dependencies: 0
 synthetic_data_seed: 519239
 real_patient_or_donor_data: none
