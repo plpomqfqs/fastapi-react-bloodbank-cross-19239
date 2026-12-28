@@ -1,0 +1,19 @@
+Frontend production build from the reference workspace
+generated_at: 2026-12-28T18:12:33Z
+command: npm ci --no-audit --no-fund && npm run build
+
+added 67 packages in 2s
+
+> bloodbank-workbench@0.1.0 build
+> tsc -b && vite build
+
+vite v5.4.11 building for production...
+transforming...
+✓ 34 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                   0.41 kB │ gzip:  0.27 kB
+dist/assets/index-D72IkSzA.css    1.74 kB │ gzip:  0.75 kB
+dist/assets/index-BiH-ewWj.js   148.59 kB │ gzip: 47.91 kB
+✓ built in 1.10s
+exit_code: 0

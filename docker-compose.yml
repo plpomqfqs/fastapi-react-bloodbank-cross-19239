@@ -1,0 +1,28 @@
+services:
+  app:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      DATABASE_URL: postgresql://bloodbank:bloodbank-local@db:5432/bloodbank
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: bloodbank
+      POSTGRES_PASSWORD: bloodbank-local
+      POSTGRES_DB: bloodbank
+    volumes:
+      - ./workspace/backend/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U bloodbank -d bloodbank"]
+      interval: 5s
+      timeout: 3s
+      retries: 12

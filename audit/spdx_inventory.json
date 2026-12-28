@@ -1,0 +1,103 @@
+{
+  "generated_at": "2026-12-28T18:12:42.761492+00:00",
+  "repository_license": "MIT",
+  "copyleft_dependencies": [],
+  "dependencies": [
+    {
+      "package": "Python",
+      "version": "3.12",
+      "spdx": "PSF-2.0",
+      "role": "Backend runtime"
+    },
+    {
+      "package": "FastAPI",
+      "version": "0.115.6",
+      "spdx": "MIT",
+      "role": "HTTP API framework"
+    },
+    {
+      "package": "Uvicorn",
+      "version": "0.32.1",
+      "spdx": "BSD-3-Clause",
+      "role": "ASGI server"
+    },
+    {
+      "package": "Pydantic",
+      "version": "2.10.3",
+      "spdx": "MIT",
+      "role": "Request validation"
+    },
+    {
+      "package": "pytest",
+      "version": "8.3.4",
+      "spdx": "MIT",
+      "role": "Verifier runner"
+    },
+    {
+      "package": "httpx",
+      "version": "0.28.1",
+      "spdx": "BSD-3-Clause",
+      "role": "Test client transport"
+    },
+    {
+      "package": "Playwright",
+      "version": "1.49.1",
+      "spdx": "Apache-2.0",
+      "role": "Optional deployed browser check"
+    },
+    {
+      "package": "Node.js",
+      "version": "22",
+      "spdx": "MIT",
+      "role": "Frontend build runtime"
+    },
+    {
+      "package": "React",
+      "version": "18.3.1",
+      "spdx": "MIT",
+      "role": "Workbench UI"
+    },
+    {
+      "package": "React DOM",
+      "version": "18.3.1",
+      "spdx": "MIT",
+      "role": "Workbench UI rendering"
+    },
+    {
+      "package": "Vite",
+      "version": "5.4.11",
+      "spdx": "MIT",
+      "role": "Frontend build tool"
+    },
+    {
+      "package": "TypeScript",
+      "version": "5.7.2",
+      "spdx": "Apache-2.0",
+      "role": "Frontend type checking"
+    },
+    {
+      "package": "@vitejs/plugin-react",
+      "version": "4.3.4",
+      "spdx": "MIT",
+      "role": "Vite React integration"
+    },
+    {
+      "package": "@types/react",
+      "version": "18.3.12",
+      "spdx": "MIT",
+      "role": "Type definitions"
+    },
+    {
+      "package": "@types/react-dom",
+      "version": "18.3.1",
+      "spdx": "MIT",
+      "role": "Type definitions"
+    },
+    {
+      "package": "PostgreSQL",
+      "version": "16",
+      "spdx": "PostgreSQL",
+      "role": "Deployed database schema target"
+    }
+  ]
+}

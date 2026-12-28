@@ -1,0 +1,214 @@
+Negative controls against mutated reference copies
+generated_at: 2026-12-28T18:12:23.237429+00:00
+
+control: skip_compatibility_gate
+description: Compatibility check disabled in domain.py
+command: /tmp/bb19239-venv/bin/python -m pytest verifier/test_crossmatch_rules.py::test_rh_positive_unit_blocked_for_rh_negative_patient verifier/test_crossmatch_rules.py::test_abo_incompatible_rbc_blocked verifier/test_crossmatch_rules.py::test_plasma_direction_is_inverted -q -p no:cacheprovider
+exit_code: 1
+verdict: REJECTED as expected
+FFF                                                                      [100%]
+=================================== FAILURES ===================================
+____________ test_rh_positive_unit_blocked_for_rh_negative_patient _____________
+
+reserve = <function reserve.<locals>._reserve at 0x736cf71ca840>
+
+    def test_rh_positive_unit_blocked_for_rh_negative_patient(reserve):
+        response = reserve(unit_id="U-0002", abo="A", rh="-")
+>       assert response.status_code == 422
+E       assert 201 == 422
+E        +  where 201 = <Response [201 Created]>.status_code
+
+verifier/test_crossmatch_rules.py:19: AssertionError
+______________________ test_abo_incompatible_rbc_blocked _______________________
+
+reserve = <function reserve.<locals>._reserve at 0x736cf715ec00>
+
+    def test_abo_incompatible_rbc_blocked(reserve):
+        response = reserve(unit_id="U-0005", abo="A", rh="+")
+>       assert response.status_code == 422
+E       assert 201 == 422
+E        +  where 201 = <Response [201 Created]>.status_code
+
+verifier/test_crossmatch_rules.py:25: AssertionError
+______________________ test_plasma_direction_is_inverted _______________________
+
+reserve = <function reserve.<locals>._reserve at 0x736cf703e200>
+
+    def test_plasma_direction_is_inverted(reserve):
+        ok = reserve(unit_id="U-0003", abo="O", rh="-")
+        assert ok.status_code == 201
+        blocked = reserve(unit_id="U-0006", abo="A", rh="+")
+>       assert blocked.status_code == 422
+E       assert 201 == 422
+E        +  where 201 = <Response [201 Created]>.status_code
+
+verifier/test_crossmatch_rules.py:33: AssertionError
+=============================== warnings summary ===============================
+../../bb19239-venv/lib/python3.12/site-packages/starlette/testclient.py:40
+  /tmp/bb19239-venv/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED verifier/test_crossmatch_rules.py::test_rh_positive_unit_blocked_for_rh_negative_patient
+FAILED verifier/test_crossmatch_rules.py::test_abo_incompatible_rbc_blocked
+FAILED verifier/test_crossmatch_rules.py::test_plasma_direction_is_inverted
+3 failed, 1 warning in 0.15s
+
+control: unlocked_double_hold
+description: Partial unique index and held status check removed from store.py
+command: /tmp/bb19239-venv/bin/python -m pytest verifier/test_crossmatch_rules.py::test_second_hold_on_same_unit_conflicts verifier/test_reservation_concurrency.py::test_ten_way_race_for_rare_unit_yields_one_hold -q -p no:cacheprovider
+exit_code: 1
+verdict: REJECTED as expected
+FF                                                                       [100%]
+=================================== FAILURES ===================================
+___________________ test_second_hold_on_same_unit_conflicts ____________________
+
+client = <starlette.testclient.TestClient object at 0x718da0192e10>
+reserve = <function reserve.<locals>._reserve at 0x718da024eb60>
+
+    def test_second_hold_on_same_unit_conflicts(client, reserve):
+        assert reserve().status_code == 201
+        again = reserve(ward="W-02")
+>       assert again.status_code == 409
+E       assert 201 == 409
+E        +  where 201 = <Response [201 Created]>.status_code
+
+verifier/test_crossmatch_rules.py:57: AssertionError
+_______________ test_ten_way_race_for_rare_unit_yields_one_hold ________________
+
+app = <fastapi.applications.FastAPI object at 0x718da0263fb0>
+
+    def test_ten_way_race_for_rare_unit_yields_one_hold(app):
+        outcomes = []
+        barrier = threading.Barrier(10)
+    
+        def attempt(index):
+            client = TestClient(app)
+            barrier.wait(timeout=10)
+            response = client.post(
+                "/api/v1/reservations",
+                json={
+                    "unit_id": "U-0001",
+                    "ward_id": "W-{:02d}".format(index + 1),
+                    "patient_abo": "O",
+                    "patient_rh": "-",
+                    "requires_irradiated": True,
+                    "requested_by": "racer-{}".format(index),
+                },
+            )
+            outcomes.append(response.status_code)
+    
+        threads = [threading.Thread(target=attempt, args=(i,)) for i in range(10)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=30)
+    
+>       assert sorted(outcomes) == [201] + [409] * 9
+E       assert [201, 201, 20...201, 201, ...] == [201, 409, 40...409, 409, ...]
+E         
+E         At index 1 diff: 201 != 409
+E         Use -v to get more diff
+
+verifier/test_reservation_concurrency.py:34: AssertionError
+=============================== warnings summary ===============================
+../../bb19239-venv/lib/python3.12/site-packages/starlette/testclient.py:40
+  /tmp/bb19239-venv/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED verifier/test_crossmatch_rules.py::test_second_hold_on_same_unit_conflicts
+FAILED verifier/test_reservation_concurrency.py::test_ten_way_race_for_rare_unit_yields_one_hold
+2 failed, 1 warning in 0.14s
+
+control: no_idempotency_or_hold_window
+description: Idempotency replay and 48 hour hold check removed from store.py
+command: /tmp/bb19239-venv/bin/python -m pytest verifier/test_crossmatch_rules.py::test_issue_is_idempotent_and_writes_one_custody_row verifier/test_crossmatch_rules.py::test_hold_window_closes_after_48_hours -q -p no:cacheprovider
+exit_code: 1
+verdict: REJECTED as expected
+FF                                                                       [100%]
+=================================== FAILURES ===================================
+_____________ test_issue_is_idempotent_and_writes_one_custody_row ______________
+
+client = <starlette.testclient.TestClient object at 0x7208a4bb8dd0>
+reserve = <function reserve.<locals>._reserve at 0x7208a4bdaac0>
+
+    def test_issue_is_idempotent_and_writes_one_custody_row(client, reserve):
+        reservation = reserve().json()
+        headers = {"Idempotency-Key": "issue-key-1"}
+        first = client.post(
+            "/api/v1/reservations/" + reservation["id"] + "/issue",
+            json={"actor": "blood-bank-tech"},
+            headers=headers,
+        )
+        assert first.status_code == 201
+        assert first.json()["replayed"] is False
+        replay = client.post(
+            "/api/v1/reservations/" + reservation["id"] + "/issue",
+            json={"actor": "blood-bank-tech"},
+            headers=headers,
+        )
+>       assert replay.status_code == 200
+E       assert 409 == 200
+E        +  where 409 = <Response [409 Conflict]>.status_code
+
+verifier/test_crossmatch_rules.py:78: AssertionError
+____________________ test_hold_window_closes_after_48_hours ____________________
+
+app = <fastapi.applications.FastAPI object at 0x7208a4a606e0>
+client = <starlette.testclient.TestClient object at 0x7208a4aac4a0>
+reserve = <function reserve.<locals>._reserve at 0x7208a4ab6fc0>
+
+    def test_hold_window_closes_after_48_hours(app, client, reserve):
+        reservation = reserve().json()
+        app.state.clock.set(FIXTURE_NOW + timedelta(hours=48, minutes=1))
+        response = client.post(
+            "/api/v1/reservations/" + reservation["id"] + "/issue",
+            json={"actor": "blood-bank-tech"},
+            headers={"Idempotency-Key": "late-key"},
+        )
+>       assert response.status_code == 410
+E       assert 201 == 410
+E        +  where 201 = <Response [201 Created]>.status_code
+
+verifier/test_crossmatch_rules.py:115: AssertionError
+=============================== warnings summary ===============================
+../../bb19239-venv/lib/python3.12/site-packages/starlette/testclient.py:40
+  /tmp/bb19239-venv/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED verifier/test_crossmatch_rules.py::test_issue_is_idempotent_and_writes_one_custody_row
+FAILED verifier/test_crossmatch_rules.py::test_hold_window_closes_after_48_hours
+2 failed, 1 warning in 0.14s
+
+control: skip_expiry_gate
+description: Expiry check disabled in domain.py
+command: /tmp/bb19239-venv/bin/python -m pytest verifier/test_crossmatch_rules.py::test_expired_unit_reports_403_before_compatibility -q -p no:cacheprovider
+exit_code: 1
+verdict: REJECTED as expected
+F                                                                        [100%]
+=================================== FAILURES ===================================
+______________ test_expired_unit_reports_403_before_compatibility ______________
+
+reserve = <function reserve.<locals>._reserve at 0x79e625c4e8e0>
+
+    def test_expired_unit_reports_403_before_compatibility(reserve):
+        response = reserve(unit_id="U-0004", abo="AB", rh="+")
+>       assert response.status_code == 403
+E       assert 201 == 403
+E        +  where 201 = <Response [201 Created]>.status_code
+
+verifier/test_crossmatch_rules.py:39: AssertionError
+=============================== warnings summary ===============================
+../../bb19239-venv/lib/python3.12/site-packages/starlette/testclient.py:40
+  /tmp/bb19239-venv/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED verifier/test_crossmatch_rules.py::test_expired_unit_reports_403_before_compatibility
+1 failed, 1 warning in 0.08s

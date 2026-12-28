@@ -1,0 +1,23 @@
+id: fastapi_react_bloodbank_cross_19239
+title: Blood bank crossmatch reservations with exclusive holds and custody ledger
+category: B5
+difficulty: hard
+stack:
+  backend: FastAPI 0.115.6 on Python 3.12
+  frontend: React 18.3.1 with Vite 5.4.11 and TypeScript 5.7.2
+  database: PostgreSQL 16 schema with deterministic embedded store for offline verification
+seed: 519239
+workspace: workspace
+instruction: instruction.md
+solution:
+  reference: solution/solve.sh
+  alternative: solution/alt_impl/apply_alt_impl.sh
+verifier:
+  command: bash verifier/run_verifier.sh
+  behavior_only: true
+acceptance:
+  - Complete task package with instruction, initial workspace, reference solution, and verifier
+  - Environment starts independently and reproduces from the fixed seed
+  - Verifier covers compatibility, expiry, concurrency, idempotency, regression, and UI contract
+  - Incomplete or cheating implementations fail while two distinct correct implementations pass
+  - Source and license provenance documented with an AI training and evaluation grant
