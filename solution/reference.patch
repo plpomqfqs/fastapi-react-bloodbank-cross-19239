@@ -1,9 +1,9 @@
 diff --git a/workspace/backend/domain.py b/workspace/backend/domain.py
 new file mode 100644
-index 0000000..7a0a146
+index 0000000..142f0fc
 --- /dev/null
 +++ b/workspace/backend/domain.py
-@@ -0,0 +1,63 @@
+@@ -0,0 +1,88 @@
 +"""Transfusion compatibility rules shared by every store implementation.
 +
 +Red cell compatibility follows donor antigen containment: a recipient may
@@ -67,8 +67,33 @@ index 0000000..7a0a146
 +        raise DomainError(422, "INCOMPATIBLE_GROUP", "Unit group is not compatible with the patient group")
 +    if requires_irradiated and not unit["irradiated"]:
 +        raise DomainError(422, "IRRADIATION_REQUIRED", "Patient requires an irradiated unit")
++
++
++def compatibility_report(unit: dict, patient_abo: str, patient_rh: str,
++                         requires_irradiated: bool, now: datetime) -> dict:
++    """Explain, without reserving, whether a unit fits a patient.
++
++    The workbench drawer calls this as staff change the patient group, so
++    the reasons list uses the same codes the reservation endpoint returns.
++    """
++    reasons = []
++    if datetime.fromisoformat(unit["expires_at"]) <= now:
++        reasons.append("UNIT_EXPIRED")
++    if not abo_rh_compatible(unit, patient_abo, patient_rh):
++        reasons.append("INCOMPATIBLE_GROUP")
++    if requires_irradiated and not unit["irradiated"]:
++        reasons.append("IRRADIATION_REQUIRED")
++    if unit["status"] != "AVAILABLE":
++        reasons.append("UNIT_ALREADY_HELD")
++    return {
++        "unit_id": unit["id"],
++        "patient_abo": patient_abo,
++        "patient_rh": patient_rh,
++        "compatible": not reasons,
++        "reasons": reasons,
++    }
 diff --git a/workspace/backend/main.py b/workspace/backend/main.py
-index fb41540..6f58254 100644
+index fb41540..ee5f630 100644
 --- a/workspace/backend/main.py
 +++ b/workspace/backend/main.py
 @@ -1,10 +1,9 @@
@@ -100,7 +125,7 @@ index fb41540..6f58254 100644
 +from pydantic import BaseModel, Field
  
 -from seed_bloodbank import FIXTURE_EPOCH, WARDS, build_crossmatches, build_units
-+from domain import DomainError
++from domain import DomainError, compatibility_report
 +from seed_bloodbank import FIXTURE_EPOCH
 +from store import BloodBankStore
  
@@ -165,7 +190,7 @@ index fb41540..6f58254 100644
  
      @app.get("/api/v1/units")
      def list_units(
-@@ -65,31 +86,77 @@ def create_app() -> FastAPI:
+@@ -65,31 +86,103 @@ def create_app() -> FastAPI:
          status: str | None = Query(default=None),
          limit: int = Query(default=200, ge=1, le=500),
      ):
@@ -212,6 +237,32 @@ index fb41540..6f58254 100644
 +            return bank.reserve(payload.model_dump(), clock.now())
 +        except DomainError as error:
 +            _raise(error)
++
++    @app.get("/api/v1/compatibility")
++    def check_compatibility(
++        unit_id: str = Query(min_length=1),
++        patient_abo: Literal["O", "A", "B", "AB"] = Query(),
++        patient_rh: Literal["+", "-"] = Query(),
++        requires_irradiated: bool = Query(default=False),
++    ):
++        unit = bank.get_unit(unit_id)
++        if unit is None:
++            raise HTTPException(
++                status_code=404,
++                detail={"code": "UNIT_NOT_FOUND", "message": "Unknown blood unit"},
++            )
++        return compatibility_report(
++            unit, patient_abo, patient_rh, requires_irradiated, clock.now()
++        )
++
++    @app.get("/api/v1/reservations")
++    def list_reservations(
++        status: str | None = Query(default=None),
++        unit_id: str | None = Query(default=None),
++        limit: int = Query(default=200, ge=1, le=500),
++    ):
++        rows = bank.list_reservations(status, unit_id, limit)
++        return {"reservations": rows, "total": len(rows)}
 +
 +    @app.get("/api/v1/reservations/{reservation_id}")
 +    def get_reservation(reservation_id: str):
@@ -261,10 +312,10 @@ index fb41540..6f58254 100644
      if dist.is_dir():
 diff --git a/workspace/backend/store.py b/workspace/backend/store.py
 new file mode 100644
-index 0000000..c6647d5
+index 0000000..e14e174
 --- /dev/null
 +++ b/workspace/backend/store.py
-@@ -0,0 +1,262 @@
+@@ -0,0 +1,278 @@
 +"""SQLite backed store for the reference implementation.
 +
 +The exclusive hold invariant lives in the database: a partial unique index
@@ -524,9 +575,25 @@ index 0000000..c6647d5
 +    def list_custody(self, limit=200):
 +        with self._lock:
 +            rows = self._db.execute(
-+                "SELECT * FROM custody_ledger ORDER BY recorded_at, id LIMIT ?", (limit,)
++                "SELECT * FROM custody_ledger ORDER BY rowid LIMIT ?", (limit,)
 +            ).fetchall()
 +        return [dict(row) for row in rows]
++
++    def list_reservations(self, status=None, unit_id=None, limit=200):
++        clauses, params = [], []
++        if status:
++            clauses.append("status = ?")
++            params.append(status)
++        if unit_id:
++            clauses.append("unit_id = ?")
++            params.append(unit_id)
++        where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
++        with self._lock:
++            rows = self._db.execute(
++                "SELECT * FROM reservations" + where + " ORDER BY rowid LIMIT ?",
++                params + [limit],
++            ).fetchall()
++        return [_reservation_row(row) for row in rows]
 diff --git a/workspace/frontend/src/App.tsx b/workspace/frontend/src/App.tsx
 index 6c65e68..1dec5e6 100644
 --- a/workspace/frontend/src/App.tsx
@@ -641,13 +708,14 @@ index 6c65e68..1dec5e6 100644
  }
 diff --git a/workspace/frontend/src/TransfusionDrawer.tsx b/workspace/frontend/src/TransfusionDrawer.tsx
 new file mode 100644
-index 0000000..2015e26
+index 0000000..ec3addd
 --- /dev/null
 +++ b/workspace/frontend/src/TransfusionDrawer.tsx
-@@ -0,0 +1,150 @@
-+import { useState } from "react";
+@@ -0,0 +1,177 @@
++import { useEffect, useState } from "react";
 +import {
 +  createReservation,
++  fetchCompatibility,
 +  issueReservation,
 +  releaseReservation,
 +  type BloodUnit,
@@ -669,6 +737,31 @@ index 0000000..2015e26
 +  const [requiresIrradiated, setRequiresIrradiated] = useState(false);
 +  const [reservation, setReservation] = useState<Reservation | null>(null);
 +  const [busy, setBusy] = useState(false);
++  const [preview, setPreview] = useState("");
++
++  useEffect(() => {
++    let cancelled = false;
++    fetchCompatibility(
++      unit.id,
++      patientGroup.slice(0, -1),
++      patientGroup.slice(-1),
++      requiresIrradiated,
++    )
++      .then((report) => {
++        if (cancelled) return;
++        setPreview(
++          report.compatible
++            ? "Compatibility preview: this unit fits the selected patient group."
++            : "Compatibility preview: blocked by " + report.reasons.join(", ") + ".",
++        );
++      })
++      .catch(() => {
++        if (!cancelled) setPreview("");
++      });
++    return () => {
++      cancelled = true;
++    };
++  }, [unit.id, patientGroup, requiresIrradiated]);
 +
 +  async function run(action: () => Promise<string>) {
 +    setBusy(true);
@@ -784,6 +877,7 @@ index 0000000..2015e26
 +          Release hold
 +        </button>
 +      </div>
++      {preview ? <p aria-label="Compatibility preview">{preview}</p> : null}
 +      {reservation ? (
 +        <p>
 +          Reservation {reservation.id} is {reservation.status}. Hold window ends{" "}
@@ -796,10 +890,10 @@ index 0000000..2015e26
 +  );
 +}
 diff --git a/workspace/frontend/src/api.ts b/workspace/frontend/src/api.ts
-index 7329bac..bf4f6cf 100644
+index 7329bac..8cbf0a2 100644
 --- a/workspace/frontend/src/api.ts
 +++ b/workspace/frontend/src/api.ts
-@@ -10,11 +10,96 @@ export interface BloodUnit {
+@@ -10,11 +10,120 @@ export interface BloodUnit {
    volume_ml: number;
  }
  
@@ -899,4 +993,28 @@ index 7329bac..bf4f6cf 100644
 +      body: JSON.stringify({ actor }),
 +    }),
 +  );
++}
++
++export interface CompatibilityReport {
++  unit_id: string;
++  patient_abo: string;
++  patient_rh: string;
++  compatible: boolean;
++  reasons: string[];
++}
++
++export async function fetchCompatibility(
++  unitId: string,
++  patientAbo: string,
++  patientRh: string,
++  requiresIrradiated: boolean,
++): Promise<CompatibilityReport> {
++  const params = new URLSearchParams({
++    unit_id: unitId,
++    patient_abo: patientAbo,
++    patient_rh: patientRh,
++    requires_irradiated: String(requiresIrradiated),
++  });
++  const body = await readJson(await fetch("/api/v1/compatibility?" + params.toString()));
++  return body as CompatibilityReport;
 +}

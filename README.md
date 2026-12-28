@@ -27,7 +27,8 @@ The audit directory holds executed logs for the nop, reference,
 alternative, and negative control runs, the SPDX inventory, the compliance
 scan, and SHA256SUMS.
 The tools directory holds the matrix runner and compliance scanner that
-regenerate the audit evidence.
+regenerate the audit evidence. The docs directory holds architecture
+notes on the state machine, invariant placement, and failure behaviour.
 
 ## Run it
 

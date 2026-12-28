@@ -65,8 +65,12 @@ the unit becomes AVAILABLE again, the reservation becomes RELEASED, and a
 custody record is appended. Releasing a reservation that is not an active
 hold returns 409.
 
-GET /api/v1/reservations/{id} returns one reservation and
-GET /api/v1/custody lists the ledger in recorded order.
+GET /api/v1/reservations/{id} returns one reservation,
+GET /api/v1/reservations lists reservations with status and unit filters,
+and GET /api/v1/custody lists the ledger in recorded order.
+GET /api/v1/compatibility previews a unit against a patient group without
+reserving it, returning compatible plus a reasons list drawn from the same
+error codes, so the drawer can warn staff before they commit.
 
 ### React workbench
 

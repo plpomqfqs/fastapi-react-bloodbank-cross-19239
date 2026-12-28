@@ -1,0 +1,12 @@
+Live uvicorn API smoke against the reference workspace
+generated_at: 2026-12-28T18:14:33.591136+00:00
+command: uvicorn main:app --app-dir /tmp/bb-ref/workspace/backend --port 8139
+GET /health -> 200 {'status': 'ok', 'units': 96, 'wards': 12}
+GET /api/v1/compatibility U-0001 for AB+ irradiated -> 200 compatible=True reasons=[]
+POST /api/v1/reservations Rh mismatch -> 422 code=INCOMPATIBLE_GROUP
+POST /api/v1/reservations U-0001 -> 201 status=RESERVED hold_expires_at=2027-01-06T08:00:00.082608+00:00
+POST /api/v1/reservations duplicate hold -> 409 code=UNIT_ALREADY_HELD
+POST issue -> 201 replayed=False action=ISSUED
+POST issue replay same key -> 200 replayed=True same_custody=True
+GET /api/v1/custody -> 200 total=1
+result: PASS

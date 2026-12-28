@@ -1,14 +1,147 @@
 Nop run against the initial workspace
-generated_at: 2026-12-28T18:12:20.043160+00:00
+generated_at: 2026-12-28T18:14:15.710204+00:00
 command: /tmp/bb19239-venv/bin/python -m pytest verifier -q -p no:cacheprovider
 expected: nonzero exit, feature tests fail
 exit_code: 1
 
-...FFFFFF.FFFFFFFFsFFF                                                   [100%]
+...FFFFFFFFFFFF.FFFFFFFFsFFF                                             [100%]
 =================================== FAILURES ===================================
+_____________________________ test_full_rbc_matrix _____________________________
+
+client = <starlette.testclient.TestClient object at 0x7c84f9dab5c0>
+
+    def test_full_rbc_matrix(client):
+        checked = 0
+        for donor_abo, recipients in RBC_ALLOWED.items():
+            unit = _unit_for(client, "RBC", donor_abo, "-")
+            for patient_abo in ("O", "A", "B", "AB"):
+>               report = _preview(client, unit["id"], patient_abo, "-")
+
+verifier/test_compatibility_matrix.py:45: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+client = <starlette.testclient.TestClient object at 0x7c84f9dab5c0>
+unit_id = 'U-0001', abo = 'O', rh = '-', irradiated = False
+
+    def _preview(client, unit_id, abo, rh, irradiated=False):
+        response = client.get(
+            "/api/v1/compatibility",
+            params={
+                "unit_id": unit_id,
+                "patient_abo": abo,
+                "patient_rh": rh,
+                "requires_irradiated": irradiated,
+            },
+        )
+>       assert response.status_code == 200
+E       assert 404 == 200
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+verifier/test_compatibility_matrix.py:36: AssertionError
+___________________________ test_full_plasma_matrix ____________________________
+
+client = <starlette.testclient.TestClient object at 0x7c84f9cf1580>
+
+    def test_full_plasma_matrix(client):
+        checked = 0
+        for donor_abo, recipients in PLASMA_ALLOWED.items():
+            unit = _unit_for(client, "PLASMA", donor_abo, "+")
+            for patient_abo in ("O", "A", "B", "AB"):
+>               report = _preview(client, unit["id"], patient_abo, "-")
+
+verifier/test_compatibility_matrix.py:56: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+client = <starlette.testclient.TestClient object at 0x7c84f9cf1580>
+unit_id = 'U-0003', abo = 'O', rh = '-', irradiated = False
+
+    def _preview(client, unit_id, abo, rh, irradiated=False):
+        response = client.get(
+            "/api/v1/compatibility",
+            params={
+                "unit_id": unit_id,
+                "patient_abo": abo,
+                "patient_rh": rh,
+                "requires_irradiated": irradiated,
+            },
+        )
+>       assert response.status_code == 200
+E       assert 404 == 200
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+verifier/test_compatibility_matrix.py:36: AssertionError
+__________________ test_preview_reports_every_blocking_reason __________________
+
+client = <starlette.testclient.TestClient object at 0x7c84f9d53560>
+reserve = <function reserve.<locals>._reserve at 0x7c84f9d856c0>
+
+    def test_preview_reports_every_blocking_reason(client, reserve):
+>       expired = _preview(client, "U-0004", "AB", "+", irradiated=False)
+
+verifier/test_compatibility_matrix.py:63: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+client = <starlette.testclient.TestClient object at 0x7c84f9d53560>
+unit_id = 'U-0004', abo = 'AB', rh = '+', irradiated = False
+
+    def _preview(client, unit_id, abo, rh, irradiated=False):
+        response = client.get(
+            "/api/v1/compatibility",
+            params={
+                "unit_id": unit_id,
+                "patient_abo": abo,
+                "patient_rh": rh,
+                "requires_irradiated": irradiated,
+            },
+        )
+>       assert response.status_code == 200
+E       assert 404 == 200
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+verifier/test_compatibility_matrix.py:36: AssertionError
+_____________________ test_reservation_listing_and_filters _____________________
+
+client = <starlette.testclient.TestClient object at 0x7c84f8bd6db0>
+reserve = <function reserve.<locals>._reserve at 0x7c84f9db11c0>
+
+    def test_reservation_listing_and_filters(client, reserve):
+        first = reserve().json()
+        second = reserve(unit_id="U-0002", abo="A", rh="+", ward="W-02").json()
+        listed = client.get("/api/v1/reservations").json()
+>       assert listed["total"] == 2
+E       KeyError: 'total'
+
+verifier/test_compatibility_matrix.py:82: KeyError
+__________________ test_custody_ledger_preserves_action_order __________________
+
+client = <starlette.testclient.TestClient object at 0x7c84f8bf42c0>
+reserve = <function reserve.<locals>._reserve at 0x7c84f9d85c60>
+
+    def test_custody_ledger_preserves_action_order(client, reserve):
+        first = reserve().json()
+        client.post(
+>           "/api/v1/reservations/" + first["id"] + "/release", json={"actor": "nurse-a"}
+        )
+E       KeyError: 'id'
+
+verifier/test_compatibility_matrix.py:98: KeyError
+______________________ test_issue_after_release_conflicts ______________________
+
+client = <starlette.testclient.TestClient object at 0x7c84f8bd5b50>
+reserve = <function reserve.<locals>._reserve at 0x7c84f9d86520>
+
+    def test_issue_after_release_conflicts(client, reserve):
+        reservation = reserve().json()
+        client.post(
+>           "/api/v1/reservations/" + reservation["id"] + "/release",
+            json={"actor": "nurse"},
+        )
+E       KeyError: 'id'
+
+verifier/test_compatibility_matrix.py:115: KeyError
 ______________ test_universal_donor_reserves_for_any_rbc_patient _______________
 
-reserve = <function reserve.<locals>._reserve at 0x744081027ec0>
+reserve = <function reserve.<locals>._reserve at 0x7c84f9d32fc0>
 
     def test_universal_donor_reserves_for_any_rbc_patient(reserve):
         response = reserve(unit_id="U-0001", abo="AB", rh="+", irradiated=True)
@@ -19,7 +152,7 @@ E        +  where 404 = <Response [404 Not Found]>.status_code
 verifier/test_crossmatch_rules.py:10: AssertionError
 ____________ test_rh_positive_unit_blocked_for_rh_negative_patient _____________
 
-reserve = <function reserve.<locals>._reserve at 0x744080eb8ea0>
+reserve = <function reserve.<locals>._reserve at 0x7c84f8c0e020>
 
     def test_rh_positive_unit_blocked_for_rh_negative_patient(reserve):
         response = reserve(unit_id="U-0002", abo="A", rh="-")
@@ -30,7 +163,7 @@ E        +  where 404 = <Response [404 Not Found]>.status_code
 verifier/test_crossmatch_rules.py:19: AssertionError
 ______________________ test_abo_incompatible_rbc_blocked _______________________
 
-reserve = <function reserve.<locals>._reserve at 0x744080f58400>
+reserve = <function reserve.<locals>._reserve at 0x7c84f8c7b1a0>
 
     def test_abo_incompatible_rbc_blocked(reserve):
         response = reserve(unit_id="U-0005", abo="A", rh="+")
@@ -41,7 +174,7 @@ E        +  where 404 = <Response [404 Not Found]>.status_code
 verifier/test_crossmatch_rules.py:25: AssertionError
 ______________________ test_plasma_direction_is_inverted _______________________
 
-reserve = <function reserve.<locals>._reserve at 0x7440810277e0>
+reserve = <function reserve.<locals>._reserve at 0x7c84f8c0c4a0>
 
     def test_plasma_direction_is_inverted(reserve):
         ok = reserve(unit_id="U-0003", abo="O", rh="-")
@@ -52,7 +185,7 @@ E        +  where 404 = <Response [404 Not Found]>.status_code
 verifier/test_crossmatch_rules.py:31: AssertionError
 ______________ test_expired_unit_reports_403_before_compatibility ______________
 
-reserve = <function reserve.<locals>._reserve at 0x74408103b420>
+reserve = <function reserve.<locals>._reserve at 0x7c84f9d844a0>
 
     def test_expired_unit_reports_403_before_compatibility(reserve):
         response = reserve(unit_id="U-0004", abo="AB", rh="+")
@@ -63,7 +196,7 @@ E        +  where 404 = <Response [404 Not Found]>.status_code
 verifier/test_crossmatch_rules.py:39: AssertionError
 ____________________ test_irradiation_requirement_enforced _____________________
 
-reserve = <function reserve.<locals>._reserve at 0x744080f5ae80>
+reserve = <function reserve.<locals>._reserve at 0x7c84f8caccc0>
 
     def test_irradiation_requirement_enforced(reserve):
         response = reserve(unit_id="U-0005", abo="B", rh="-", irradiated=True)
@@ -74,20 +207,20 @@ E        +  where 404 = <Response [404 Not Found]>.status_code
 verifier/test_crossmatch_rules.py:45: AssertionError
 ___________________ test_second_hold_on_same_unit_conflicts ____________________
 
-client = <starlette.testclient.TestClient object at 0x7440805d95e0>
-reserve = <function reserve.<locals>._reserve at 0x744080f5a5c0>
+client = <starlette.testclient.TestClient object at 0x7c84f8ca6930>
+reserve = <function reserve.<locals>._reserve at 0x7c84f9d30360>
 
     def test_second_hold_on_same_unit_conflicts(client, reserve):
 >       assert reserve().status_code == 201
 E       assert 404 == 201
 E        +  where 404 = <Response [404 Not Found]>.status_code
-E        +    where <Response [404 Not Found]> = <function reserve.<locals>._reserve at 0x744080f5a5c0>()
+E        +    where <Response [404 Not Found]> = <function reserve.<locals>._reserve at 0x7c84f9d30360>()
 
 verifier/test_crossmatch_rules.py:55: AssertionError
 _____________ test_issue_is_idempotent_and_writes_one_custody_row ______________
 
-client = <starlette.testclient.TestClient object at 0x74408059de50>
-reserve = <function reserve.<locals>._reserve at 0x74408103ade0>
+client = <starlette.testclient.TestClient object at 0x7c84f9e807d0>
+reserve = <function reserve.<locals>._reserve at 0x7c84f9d322a0>
 
     def test_issue_is_idempotent_and_writes_one_custody_row(client, reserve):
         reservation = reserve().json()
@@ -102,8 +235,8 @@ E       KeyError: 'id'
 verifier/test_crossmatch_rules.py:67: KeyError
 _____________________ test_issue_requires_idempotency_key ______________________
 
-client = <starlette.testclient.TestClient object at 0x744080e85040>
-reserve = <function reserve.<locals>._reserve at 0x7440810254e0>
+client = <starlette.testclient.TestClient object at 0x7c84f8c42a50>
+reserve = <function reserve.<locals>._reserve at 0x7c84f8b15d00>
 
     def test_issue_requires_idempotency_key(client, reserve):
         reservation = reserve().json()
@@ -116,8 +249,8 @@ E       KeyError: 'id'
 verifier/test_crossmatch_rules.py:92: KeyError
 ________________ test_issue_with_new_key_after_issue_conflicts _________________
 
-client = <starlette.testclient.TestClient object at 0x744080efc350>
-reserve = <function reserve.<locals>._reserve at 0x7440805b37e0>
+client = <starlette.testclient.TestClient object at 0x7c84f8b5fda0>
+reserve = <function reserve.<locals>._reserve at 0x7c84f8b78220>
 
     def test_issue_with_new_key_after_issue_conflicts(client, reserve):
         reservation = reserve().json()
@@ -127,9 +260,9 @@ E       KeyError: 'id'
 verifier/test_crossmatch_rules.py:101: KeyError
 ____________________ test_hold_window_closes_after_48_hours ____________________
 
-app = <fastapi.applications.FastAPI object at 0x744080f33920>
-client = <starlette.testclient.TestClient object at 0x74408103ef90>
-reserve = <function reserve.<locals>._reserve at 0x744080ebbba0>
+app = <fastapi.applications.FastAPI object at 0x7c84f8b7cda0>
+client = <starlette.testclient.TestClient object at 0x7c84f8b31d30>
+reserve = <function reserve.<locals>._reserve at 0x7c84f8c7bc40>
 
     def test_hold_window_closes_after_48_hours(app, client, reserve):
         reservation = reserve().json()
@@ -144,8 +277,8 @@ E       KeyError: 'id'
 verifier/test_crossmatch_rules.py:111: KeyError
 _____________ test_release_returns_unit_to_stock_and_logs_custody ______________
 
-client = <starlette.testclient.TestClient object at 0x74408103d370>
-reserve = <function reserve.<locals>._reserve at 0x74408103bf60>
+client = <starlette.testclient.TestClient object at 0x7c84f8b314f0>
+reserve = <function reserve.<locals>._reserve at 0x7c84f9d33380>
 
     def test_release_returns_unit_to_stock_and_logs_custody(client, reserve):
         reservation = reserve().json()
@@ -158,8 +291,8 @@ E       KeyError: 'id'
 verifier/test_crossmatch_rules.py:122: KeyError
 _________________ test_release_of_issued_reservation_conflicts _________________
 
-client = <starlette.testclient.TestClient object at 0x74408059d190>
-reserve = <function reserve.<locals>._reserve at 0x744080f5a980>
+client = <starlette.testclient.TestClient object at 0x7c84f9e81910>
+reserve = <function reserve.<locals>._reserve at 0x7c84f8b7b600>
 
     def test_release_of_issued_reservation_conflicts(client, reserve):
         reservation = reserve().json()
@@ -173,7 +306,7 @@ E       KeyError: 'id'
 verifier/test_crossmatch_rules.py:136: KeyError
 ________________ test_invalid_patient_group_is_validation_error ________________
 
-client = <starlette.testclient.TestClient object at 0x7440805bc080>
+client = <starlette.testclient.TestClient object at 0x7c84f89d5e50>
 
     def test_invalid_patient_group_is_validation_error(client):
         response = client.post(
@@ -194,7 +327,7 @@ E        +  where 404 = <Response [404 Not Found]>.status_code
 verifier/test_crossmatch_rules.py:159: AssertionError
 _______________ test_ten_way_race_for_rare_unit_yields_one_hold ________________
 
-app = <fastapi.applications.FastAPI object at 0x74408063d550>
+app = <fastapi.applications.FastAPI object at 0x7c84f8bba1e0>
 
     def test_ten_way_race_for_rare_unit_yields_one_hold(app):
         outcomes = []
@@ -255,6 +388,12 @@ verifier/test_ui_contract.py:35: AssertionError
 
 -- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
 =========================== short test summary info ============================
+FAILED verifier/test_compatibility_matrix.py::test_full_rbc_matrix - assert 4...
+FAILED verifier/test_compatibility_matrix.py::test_full_plasma_matrix - asser...
+FAILED verifier/test_compatibility_matrix.py::test_preview_reports_every_blocking_reason
+FAILED verifier/test_compatibility_matrix.py::test_reservation_listing_and_filters
+FAILED verifier/test_compatibility_matrix.py::test_custody_ledger_preserves_action_order
+FAILED verifier/test_compatibility_matrix.py::test_issue_after_release_conflicts
 FAILED verifier/test_crossmatch_rules.py::test_universal_donor_reserves_for_any_rbc_patient
 FAILED verifier/test_crossmatch_rules.py::test_rh_positive_unit_blocked_for_rh_negative_patient
 FAILED verifier/test_crossmatch_rules.py::test_abo_incompatible_rbc_blocked
@@ -272,4 +411,4 @@ FAILED verifier/test_crossmatch_rules.py::test_invalid_patient_group_is_validati
 FAILED verifier/test_reservation_concurrency.py::test_ten_way_race_for_rare_unit_yields_one_hold
 FAILED verifier/test_ui_contract.py::test_workbench_wires_reservation_workflow
 FAILED verifier/test_ui_contract.py::test_drawer_controls_and_alerts - Assert...
-17 failed, 4 passed, 1 skipped, 1 warning in 0.55s
+23 failed, 4 passed, 1 skipped, 1 warning in 0.66s
