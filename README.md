@@ -24,8 +24,8 @@ The solution directory holds solve.sh with reference.patch, plus a second
 valid implementation under solution/alt_impl.
 The verifier directory holds the behavior suite and run_verifier.sh.
 The audit directory holds executed logs for the nop, reference,
-alternative, and negative control runs, the SPDX inventory, the compliance
-scan, and SHA256SUMS.
+alternative, and negative control runs, the clean environment package
+list, the SPDX inventory, the compliance scan, and SHA256SUMS.
 The tools directory holds the matrix runner and compliance scanner that
 regenerate the audit evidence. The docs directory holds architecture
 notes on the state machine, invariant placement, and failure behaviour.
@@ -53,6 +53,11 @@ sandbox, where Docker was not available, so no container build timing is
 claimed. The React production build was run locally with npm and Vite.
 The Playwright module runs against a deployed stack when BB_E2E_URL is set
 and skips cleanly otherwise; offline UI coverage comes from the contract
-tests. Regenerate everything with python3 tools/run_matrix.py and
+tests. The verifier needs only pytest beyond the backend requirements:
+it drives the ASGI application through a pure standard library caller
+in verifier/conftest.py, and audit/clean_environment.txt records the
+exact package set of the clean virtual environment the matrix ran in,
+with zero MPL transitive HTTP packages present. Regenerate everything
+with python3 tools/run_matrix.py and
 python3 tools/compliance_scan.py, then verify hashes with
 sha256sum -c audit/SHA256SUMS.
