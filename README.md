@@ -47,10 +47,15 @@ an internal backend network: db (PostgreSQL 16, schema.sql applied at
 initialisation), cache (Redis 7.2), api (the built React bundle and the
 API from one process, published on port 8000), and verify (the live check
 from tools/live_check.py). The api connects to PostgreSQL through the
-pg8000 driver and to Redis through redis-py; catalog rows live in
-PostgreSQL and cached catalog reads live in Redis under bb: keys. Running
-docker compose up --build verify executes the cross container checks and
-exits with the live check result. Without DATABASE_URL and REDIS_URL the
+pg8000 1.31.2 driver and to Redis through redis-py 5.2.1, both installed
+in the image from the root requirements.lock that the Dockerfile copies
+and pip installs; catalog rows live in PostgreSQL and cached catalog
+reads live in Redis under bb: keys. Running docker compose up --build
+verify executes the cross container checks, including the live
+reservation workflow with its refusals, exclusive hold, and idempotent
+issue, and exits with the live check result. Against the initial
+catalog only workspace the workflow routes do not exist, so verify exits
+nonzero there by design. Without DATABASE_URL and REDIS_URL the
 same code serves the deterministic embedded catalog with a process local
 cache, which is the shape the offline verifier exercises.
 
@@ -59,11 +64,11 @@ cache, which is the shape the offline verifier exercises.
 Audit logs in this repository are captured from real runs in the authoring
 sandbox. Docker was not available there, so no container build timing is
 claimed and the compose stack itself was not started under Docker. The
-deployed driver paths were exercised against real PostgreSQL 16 and
-Redis 7.2 server processes running locally: the reference api served the
-catalog from PostgreSQL with Redis caching, tools/live_check.py passed
-against it, the live verifier module passed over HTTP, and the reservation
-and custody rows persisted in PostgreSQL. The React production build was
+deployed driver paths were exercised against real PostgreSQL and Redis
+server processes running locally: tools/live_check.py failed against the
+initial workspace and passed against both the reference and the
+alternative api, each serving the catalog from PostgreSQL with Redis
+caching while the workflow ran over HTTP. The React production build was
 run locally with npm and Vite. The Playwright module runs against a
 deployed stack when BB_E2E_URL is set and skips cleanly otherwise; the
 live HTTP module behaves the same way with BB_API_URL. Regenerate the

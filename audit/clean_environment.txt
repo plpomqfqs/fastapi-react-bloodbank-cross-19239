@@ -1,6 +1,7 @@
 Clean verifier environment run
-generated_at: 2026-12-30T17:25:52.014217+00:00
-command: python3 -m venv /tmp/bb-clean-venv && pip install -r workspace/backend/requirements.txt -r verifier/requirements.txt
+generated_at: 2026-12-30T17:42:31.482705+00:00
+command: python3 -m venv /tmp/bb-clean-venv && pip install -r requirements.lock -r verifier/requirements.txt
+note: requirements.lock is the root lock file the Dockerfile copies and pip installs, so this install matches the compose api and verify image dependency set, including pg8000==1.31.2 and redis==5.2.1.
 installed_packages:
 annotated-types==0.9.0
 anyio==4.17.0
@@ -18,7 +19,7 @@ pydantic==2.10.3
 pydantic_core==2.27.1
 pytest==8.3.4
 python-dateutil==4.0.0
-redis==5.2.0
+redis==5.2.1
 scramp==1.5.0
 starlette==0.41.3
 typing_extensions==4.16.0
@@ -28,4 +29,4 @@ copyleft_packages_present: 0
 third_party_http_client: none, verifier uses the standard library ASGI caller in verifier/conftest.py and urllib in the live module
 matrix: nop 23 failed/10 passed/3 skipped, reference 33 passed/3 skipped, alt 33 passed/3 skipped, 4 negative controls rejected
 docker: not available in the authoring sandbox; compose stack not started under Docker
-live_drivers: PostgreSQL 16 and Redis 7.2 server processes run locally, see audit/api_smoke.txt
+live_drivers: PostgreSQL and Redis server processes run locally, see audit/api_smoke.txt

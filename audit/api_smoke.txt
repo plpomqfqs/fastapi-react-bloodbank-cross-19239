@@ -1,12 +1,29 @@
-API smoke against real PostgreSQL 16 and Redis 7.2 server processes
-generated_at: 2026-12-30T17:25:13.764176+00:00
+Live workflow check against real PostgreSQL 16.2 and Redis 7.2.5 processes
+generated_at: 2026-12-30T17:48:41.770345+00:00
 note: Docker was not available in the authoring sandbox, so the compose
-stack was not started under Docker. The same api code, pg8000 and
-redis-py drivers, schema.sql seeding, and tools/live_check.py that the
-compose verify service runs were exercised against locally running
-PostgreSQL 16 and Redis 7.2 servers with DATABASE_URL and REDIS_URL set.
+stack was not started under Docker. The same api code, pg8000 1.31.2 and
+redis-py 5.2.1 drivers installed from requirements.lock, schema.sql
+seeding, and tools/live_check.py that the compose verify service runs
+were exercised against locally running PostgreSQL 16.2 and Redis 7.2.5
+servers with DATABASE_URL and REDIS_URL set, one fresh database and a
+flushed cache per variant, mirroring fresh compose volumes.
 command: uvicorn main:app --app-dir workspace/backend, then python3 -B tools/live_check.py
 
-readiness: {"cache": {"connected": true, "detail": {"hits": 0, "keys": 0, "misses": 0}, "mode": "redis"}, "clock": {"now": "2027-01-04T08:00:00.452852+00:00", "pinned": false}, "database": {"connected": true, "detail": {"blood_units": 96, "crossmatches": 80, "wards": 12}, "mode": "postgresql"}, "service": "Blood Bank Catalog", "status": "ready", "version": "1.0.0"}
-live_check_exit_code: 0
-live_check: {"api": {"health": {"status": "ok", "units": 96, "wards": 12}, "ready_status": "ready"}, "cache": {"catalog_cache_keys": 2, "ping": true}, "database": {"blood_units": 96, "crossmatches": 80, "u0001_status": "AVAILABLE", "wards": 12}, "result": "PASS"}
+nop_live_check_exit_code: 1
+nop_ready_modes: database=postgresql cache=redis
+nop_live_check: live check failed: AssertionError((404, {'detail': 'Not Found'}))
+
+oracle_live_check_exit_code: 0
+oracle_ready_modes: database=postgresql cache=redis
+oracle_live_check: {"api": {"health": {"status": "ok", "units": 96, "wards": 12}, "ready_status": "ready"}, "cache": {"catalog_cache_keys": 1, "ping": true}, "database": {"blood_units": 96, "crossmatches": 80, "custody_ledger": 1, "reservations": 1, "u0001_status": "AVAILABLE", "wards": 12}, "result": "PASS", "workflow": {"conflict_refusal": 409, "custody_id": "CUS-36941b83e09d", "expired_refusal": 403, "incompatible_refusal": 422, "reservation_id": "RES-8661f8929475", "unit_id": "U-0007"}}
+
+alt_live_check_exit_code: 0
+alt_ready_modes: database=postgresql cache=redis
+alt_live_check: {"api": {"health": {"status": "ok", "units": 96, "wards": 12}, "ready_status": "ready"}, "cache": {"catalog_cache_keys": 1, "ping": true}, "database": {"blood_units": 96, "crossmatches": 80, "custody_ledger": 0, "reservations": 0, "u0001_status": "AVAILABLE", "wards": 12}, "result": "PASS", "workflow": {"conflict_refusal": 409, "custody_id": "LED-9f2869863b", "expired_refusal": 403, "incompatible_refusal": 422, "reservation_id": "RSV-8f6bac9c0c", "unit_id": "U-0007"}}
+
+expected: nop exits nonzero because the initial workspace has no
+reservation routes, reference and alternative exit 0 after driving the
+expiry and compatibility refusals, exclusive hold, conflicting second
+hold, idempotent issue, and custody checks through the live api.
+rerun: a second and third live_check run against the same reference
+database also exited 0, selecting the next available candidate unit.

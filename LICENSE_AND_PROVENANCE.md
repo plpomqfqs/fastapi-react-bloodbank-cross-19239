@@ -30,7 +30,7 @@ inventoried versions.
 | Uvicorn | 0.32.1 | BSD-3-Clause | ASGI server |
 | Pydantic | 2.10.3 | MIT | Request validation |
 | pg8000 | 1.31.2 | BSD-3-Clause | PostgreSQL driver |
-| redis | 5.2.0 | MIT | Redis driver |
+| redis | 5.2.1 | MIT | Redis driver |
 | annotated-types | 0.9.0 | MIT | Pydantic transitive |
 | anyio | 4.17.0 | MIT | Starlette transitive |
 | asn1crypto | 1.5.1 | MIT | pg8000 transitive |

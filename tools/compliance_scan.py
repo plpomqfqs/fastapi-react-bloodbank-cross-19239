@@ -32,7 +32,7 @@ PYTHON_DEPENDENCIES = [
     ("Uvicorn", "0.32.1", "BSD-3-Clause", "ASGI server", "direct"),
     ("Pydantic", "2.10.3", "MIT", "Request validation", "direct"),
     ("pg8000", "1.31.2", "BSD-3-Clause", "PostgreSQL driver", "direct"),
-    ("redis", "5.2.0", "MIT", "Redis driver", "direct"),
+    ("redis", "5.2.1", "MIT", "Redis driver", "direct"),
     ("annotated-types", "0.9.0", "MIT", "Pydantic transitive", "transitive"),
     ("anyio", "4.17.0", "MIT", "Starlette transitive", "transitive"),
     ("asn1crypto", "1.5.1", "MIT", "pg8000 transitive", "transitive"),
@@ -69,7 +69,8 @@ COPYLEFT = re.compile(r"\b(?:A?GPL|LGPL)(?:-|\s)?[0-9]", re.IGNORECASE)
 BANNED_PUNCTUATION = ["\u2014", "\u2013", "\u2022", "\u2192"]
 BOLD_LABEL = re.compile(r"^- \*\*[^*]+\*\*:", re.MULTILINE)
 SKIP_DIRS = {".git", "node_modules", "__pycache__", "dist", ".venv", "venv"}
-MANIFEST_NAMES = {"requirements.txt", "package.json", "package-lock.json"}
+MANIFEST_NAMES = {"requirements.txt", "requirements.lock",
+                  "package.json", "package-lock.json"}
 FAKE_ARTIFACTS = {"model_trial.py", "model_trial_log.jsonl",
                   "model_trial_report.md", "trace.jsonl"}
 FORBIDDEN_IMAGE_PATHS = ("tests/", "verifier/", "solution/", "checkpoints/",
@@ -113,7 +114,8 @@ def infrastructure() -> list[dict]:
 
 def pinned_requirements() -> dict[str, str]:
     pins = {}
-    for rel in ("workspace/backend/requirements.txt", "verifier/requirements.txt"):
+    for rel in ("requirements.lock", "workspace/backend/requirements.txt",
+                "verifier/requirements.txt"):
         for line in (ROOT / rel).read_text(encoding="utf-8").splitlines():
             line = line.strip()
             if line and not line.startswith("#") and "==" in line:

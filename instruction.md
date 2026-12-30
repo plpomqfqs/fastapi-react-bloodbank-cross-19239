@@ -15,9 +15,12 @@ AB positive plasma. There are 96 units, 12 wards, and 80 crossmatch rows.
 
 ## Runtime stack
 
-The backend requirements pin FastAPI, Uvicorn, and Pydantic plus the real
-service drivers: pg8000 for PostgreSQL and redis-py for Redis, with every
-transitive package pinned as well. When DATABASE_URL is set, catalog rows
+The root requirements.lock pins FastAPI, Uvicorn, and Pydantic plus the
+real service drivers pg8000 1.31.2 for PostgreSQL and redis-py 5.2.1 for
+Redis, with every transitive package pinned as well, and the Dockerfile
+copies that lock file and installs it with pip so both drivers are present
+in the api and verify image. workspace/backend/requirements.txt carries
+the same pins for offline runs. When DATABASE_URL is set, catalog rows
 live in PostgreSQL through pg8000 and schema.sql is applied and seeded at
 startup. When REDIS_URL is set, catalog list and inventory summary reads
 are cached in Redis under bb: keys with a short time to live. Without
@@ -31,8 +34,13 @@ The compose stack runs four services on an internal backend network. The
 db service is PostgreSQL 16 with schema.sql applied at initialisation, the
 cache service is Redis 7.2, the api service builds from the Dockerfile and
 waits for both to report healthy, and the verify service runs
-tools/live_check.py from the same image, talking to api over HTTP and
-confirming the catalog through direct PostgreSQL and Redis connections.
+tools/live_check.py from the same image, talking to api over HTTP,
+confirming the catalog through direct PostgreSQL and Redis connections,
+and driving the reservation workflow end to end with expiry and
+compatibility refusals, an exclusive hold, a conflicting second hold, and
+an idempotent issue. That workflow does not exist in the initial
+workspace, so the verify service exits nonzero against the unmodified
+stack and passes only once the workflow below is implemented.
 Catalog reads include GET /api/v1/units with group, component, status,
 shelf, irradiation, and search filters plus sorting and pagination,
 GET /api/v1/units/{id}, GET /api/v1/wards and GET /api/v1/wards/{id},
@@ -122,4 +130,5 @@ passes, while skipped compatibility checks, unlocked holds, or missing
 idempotency fail. Against a deployed stack, set BB_API_URL to the api
 origin to run the live HTTP module, and BB_E2E_URL plus a Playwright
 Chromium install to run the browser flow. The compose verify service
-covers the cross container catalog, database, and cache checks.
+covers the cross container catalog, database, and cache checks plus the
+live reservation workflow, and fails on the initial workspace.
