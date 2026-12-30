@@ -1,97 +1,1120 @@
 {
-  "generated_at": "2026-12-28T18:19:21.367082+00:00",
+  "generated_at": "2026-12-30T17:25:52.066679+00:00",
   "repository_license": "MIT",
   "copyleft_dependencies": [],
+  "dependency_count": 139,
   "dependencies": [
     {
       "package": "Python",
       "version": "3.12",
       "spdx": "PSF-2.0",
-      "role": "Backend runtime"
+      "role": "Backend runtime",
+      "kind": "runtime",
+      "ecosystem": "python"
     },
     {
       "package": "FastAPI",
       "version": "0.115.6",
       "spdx": "MIT",
-      "role": "HTTP API framework"
+      "role": "HTTP API framework",
+      "kind": "direct",
+      "ecosystem": "python"
     },
     {
       "package": "Uvicorn",
       "version": "0.32.1",
       "spdx": "BSD-3-Clause",
-      "role": "ASGI server"
+      "role": "ASGI server",
+      "kind": "direct",
+      "ecosystem": "python"
     },
     {
       "package": "Pydantic",
       "version": "2.10.3",
       "spdx": "MIT",
-      "role": "Request validation"
+      "role": "Request validation",
+      "kind": "direct",
+      "ecosystem": "python"
+    },
+    {
+      "package": "pg8000",
+      "version": "1.31.2",
+      "spdx": "BSD-3-Clause",
+      "role": "PostgreSQL driver",
+      "kind": "direct",
+      "ecosystem": "python"
+    },
+    {
+      "package": "redis",
+      "version": "5.2.0",
+      "spdx": "MIT",
+      "role": "Redis driver",
+      "kind": "direct",
+      "ecosystem": "python"
+    },
+    {
+      "package": "annotated-types",
+      "version": "0.9.0",
+      "spdx": "MIT",
+      "role": "Pydantic transitive",
+      "kind": "transitive",
+      "ecosystem": "python"
+    },
+    {
+      "package": "anyio",
+      "version": "4.17.0",
+      "spdx": "MIT",
+      "role": "Starlette transitive",
+      "kind": "transitive",
+      "ecosystem": "python"
+    },
+    {
+      "package": "asn1crypto",
+      "version": "1.5.1",
+      "spdx": "MIT",
+      "role": "pg8000 transitive",
+      "kind": "transitive",
+      "ecosystem": "python"
+    },
+    {
+      "package": "click",
+      "version": "8.5.1",
+      "spdx": "BSD-3-Clause",
+      "role": "Uvicorn transitive",
+      "kind": "transitive",
+      "ecosystem": "python"
+    },
+    {
+      "package": "h11",
+      "version": "0.16.0",
+      "spdx": "MIT",
+      "role": "Uvicorn transitive",
+      "kind": "transitive",
+      "ecosystem": "python"
+    },
+    {
+      "package": "idna",
+      "version": "3.22",
+      "spdx": "BSD-3-Clause",
+      "role": "anyio transitive",
+      "kind": "transitive",
+      "ecosystem": "python"
+    },
+    {
+      "package": "pydantic-core",
+      "version": "2.27.1",
+      "spdx": "MIT",
+      "role": "Pydantic transitive",
+      "kind": "transitive",
+      "ecosystem": "python"
+    },
+    {
+      "package": "python-dateutil",
+      "version": "4.0.0",
+      "spdx": "BSD-3-Clause",
+      "role": "pg8000 transitive",
+      "kind": "transitive",
+      "ecosystem": "python"
+    },
+    {
+      "package": "scramp",
+      "version": "1.5.0",
+      "spdx": "MIT-0",
+      "role": "pg8000 transitive",
+      "kind": "transitive",
+      "ecosystem": "python"
+    },
+    {
+      "package": "starlette",
+      "version": "0.41.3",
+      "spdx": "BSD-3-Clause",
+      "role": "FastAPI transitive",
+      "kind": "transitive",
+      "ecosystem": "python"
+    },
+    {
+      "package": "typing-extensions",
+      "version": "4.16.0",
+      "spdx": "PSF-2.0",
+      "role": "Pydantic transitive",
+      "kind": "transitive",
+      "ecosystem": "python"
+    },
+    {
+      "package": "tzdata",
+      "version": "2026.6",
+      "spdx": "Apache-2.0",
+      "role": "python-dateutil transitive",
+      "kind": "transitive",
+      "ecosystem": "python"
     },
     {
       "package": "pytest",
       "version": "8.3.4",
       "spdx": "MIT",
-      "role": "Verifier runner"
+      "role": "Verifier runner",
+      "kind": "direct",
+      "ecosystem": "python"
     },
     {
-      "package": "Playwright",
-      "version": "1.49.1",
-      "spdx": "Apache-2.0",
-      "role": "Optional deployed browser check"
-    },
-    {
-      "package": "Node.js",
-      "version": "22",
+      "package": "iniconfig",
+      "version": "2.3.1",
       "spdx": "MIT",
-      "role": "Frontend build runtime"
+      "role": "pytest transitive",
+      "kind": "transitive",
+      "ecosystem": "python"
     },
     {
-      "package": "React",
-      "version": "18.3.1",
+      "package": "packaging",
+      "version": "26.4",
+      "spdx": "Apache-2.0 OR BSD-2-Clause",
+      "role": "pytest transitive",
+      "kind": "transitive",
+      "ecosystem": "python"
+    },
+    {
+      "package": "pluggy",
+      "version": "1.7.0",
       "spdx": "MIT",
-      "role": "Workbench UI"
+      "role": "pytest transitive",
+      "kind": "transitive",
+      "ecosystem": "python"
     },
     {
-      "package": "React DOM",
-      "version": "18.3.1",
+      "package": "@babel/code-frame",
+      "version": "7.29.20",
       "spdx": "MIT",
-      "role": "Workbench UI rendering"
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
     },
     {
-      "package": "Vite",
-      "version": "5.4.11",
+      "package": "@babel/compat-data",
+      "version": "7.29.17",
       "spdx": "MIT",
-      "role": "Frontend build tool"
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
     },
     {
-      "package": "TypeScript",
-      "version": "5.7.2",
-      "spdx": "Apache-2.0",
-      "role": "Frontend type checking"
-    },
-    {
-      "package": "@vitejs/plugin-react",
-      "version": "4.3.4",
+      "package": "@babel/core",
+      "version": "7.29.21",
       "spdx": "MIT",
-      "role": "Vite React integration"
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@babel/generator",
+      "version": "7.29.21",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@babel/helper-compilation-targets",
+      "version": "7.29.17",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@babel/helper-globals",
+      "version": "7.29.17",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@babel/helper-module-imports",
+      "version": "7.29.17",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@babel/helper-module-transforms",
+      "version": "7.29.20",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@babel/helper-plugin-utils",
+      "version": "7.29.17",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@babel/helper-string-parser",
+      "version": "7.29.20",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@babel/helper-validator-identifier",
+      "version": "7.29.20",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@babel/helper-validator-option",
+      "version": "7.29.17",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@babel/helpers",
+      "version": "7.29.20",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@babel/parser",
+      "version": "7.29.21",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@babel/plugin-transform-react-jsx-self",
+      "version": "7.29.7",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@babel/plugin-transform-react-jsx-source",
+      "version": "7.29.7",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@babel/template",
+      "version": "7.29.17",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@babel/traverse",
+      "version": "7.29.20",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@babel/types",
+      "version": "7.29.20",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@esbuild/aix-ppc64",
+      "version": "0.21.5",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@esbuild/android-arm",
+      "version": "0.21.5",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@esbuild/android-arm64",
+      "version": "0.21.5",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@esbuild/android-x64",
+      "version": "0.21.5",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@esbuild/darwin-arm64",
+      "version": "0.21.5",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@esbuild/darwin-x64",
+      "version": "0.21.5",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@esbuild/freebsd-arm64",
+      "version": "0.21.5",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@esbuild/freebsd-x64",
+      "version": "0.21.5",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@esbuild/linux-arm",
+      "version": "0.21.5",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@esbuild/linux-arm64",
+      "version": "0.21.5",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@esbuild/linux-ia32",
+      "version": "0.21.5",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@esbuild/linux-loong64",
+      "version": "0.21.5",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@esbuild/linux-mips64el",
+      "version": "0.21.5",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@esbuild/linux-ppc64",
+      "version": "0.21.5",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@esbuild/linux-riscv64",
+      "version": "0.21.5",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@esbuild/linux-s390x",
+      "version": "0.21.5",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@esbuild/linux-x64",
+      "version": "0.21.5",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@esbuild/netbsd-x64",
+      "version": "0.21.5",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@esbuild/openbsd-x64",
+      "version": "0.21.5",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@esbuild/sunos-x64",
+      "version": "0.21.5",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@esbuild/win32-arm64",
+      "version": "0.21.5",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@esbuild/win32-ia32",
+      "version": "0.21.5",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@esbuild/win32-x64",
+      "version": "0.21.5",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@jridgewell/gen-mapping",
+      "version": "0.3.13",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@jridgewell/remapping",
+      "version": "2.3.5",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@jridgewell/resolve-uri",
+      "version": "3.1.3",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@jridgewell/sourcemap-codec",
+      "version": "1.6.0",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@jridgewell/trace-mapping",
+      "version": "0.3.31",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@rollup/rollup-android-arm-eabi",
+      "version": "4.71.1",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@rollup/rollup-android-arm64",
+      "version": "4.71.1",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@rollup/rollup-android-x64",
+      "version": "4.71.1",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@rollup/rollup-darwin-arm64",
+      "version": "4.71.1",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@rollup/rollup-darwin-x64",
+      "version": "4.71.1",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@rollup/rollup-freebsd-arm64",
+      "version": "4.71.1",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@rollup/rollup-freebsd-x64",
+      "version": "4.71.1",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@rollup/rollup-linux-arm-gnueabihf",
+      "version": "4.71.1",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@rollup/rollup-linux-arm-musleabihf",
+      "version": "4.71.1",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@rollup/rollup-linux-arm64-gnu",
+      "version": "4.71.1",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@rollup/rollup-linux-arm64-musl",
+      "version": "4.71.1",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@rollup/rollup-linux-loong64-gnu",
+      "version": "4.71.1",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@rollup/rollup-linux-loong64-musl",
+      "version": "4.71.1",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@rollup/rollup-linux-ppc64-gnu",
+      "version": "4.71.1",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@rollup/rollup-linux-ppc64-musl",
+      "version": "4.71.1",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@rollup/rollup-linux-riscv64-gnu",
+      "version": "4.71.1",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@rollup/rollup-linux-riscv64-musl",
+      "version": "4.71.1",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@rollup/rollup-linux-s390x-gnu",
+      "version": "4.71.1",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@rollup/rollup-linux-x64-gnu",
+      "version": "4.71.1",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@rollup/rollup-linux-x64-musl",
+      "version": "4.71.1",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@rollup/rollup-openbsd-x64",
+      "version": "4.71.1",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@rollup/rollup-openharmony-arm64",
+      "version": "4.71.1",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@rollup/rollup-win32-arm64-msvc",
+      "version": "4.71.1",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@rollup/rollup-win32-ia32-msvc",
+      "version": "4.71.1",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@rollup/rollup-win32-x64-gnu",
+      "version": "4.71.1",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@rollup/rollup-win32-x64-msvc",
+      "version": "4.71.1",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@types/babel__core",
+      "version": "7.20.5",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@types/babel__generator",
+      "version": "7.27.1",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@types/babel__template",
+      "version": "7.4.4",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@types/babel__traverse",
+      "version": "7.28.0",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@types/estree",
+      "version": "1.0.11",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@types/prop-types",
+      "version": "15.7.15",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
     },
     {
       "package": "@types/react",
       "version": "18.3.12",
       "spdx": "MIT",
-      "role": "Type definitions"
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
     },
     {
       "package": "@types/react-dom",
       "version": "18.3.1",
       "spdx": "MIT",
-      "role": "Type definitions"
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "@vitejs/plugin-react",
+      "version": "4.3.4",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "baseline-browser-mapping",
+      "version": "2.11.46",
+      "spdx": "Apache-2.0",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "browserslist",
+      "version": "4.30.0",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "caniuse-lite",
+      "version": "1.0.30001835",
+      "spdx": "CC-BY-4.0",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "convert-source-map",
+      "version": "2.0.0",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "csstype",
+      "version": "3.2.4",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "debug",
+      "version": "4.4.3",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "electron-to-chromium",
+      "version": "1.5.515",
+      "spdx": "ISC",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "esbuild",
+      "version": "0.21.5",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "escalade",
+      "version": "3.2.0",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "fsevents",
+      "version": "2.3.3",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "gensync",
+      "version": "1.0.0-beta.2",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "js-tokens",
+      "version": "4.0.0",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "jsesc",
+      "version": "3.1.0",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "json5",
+      "version": "2.2.3",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "loose-envify",
+      "version": "1.4.0",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "lru-cache",
+      "version": "5.1.1",
+      "spdx": "ISC",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "ms",
+      "version": "2.1.3",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "nanoid",
+      "version": "3.3.20",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "node-releases",
+      "version": "2.0.71",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "picocolors",
+      "version": "1.1.1",
+      "spdx": "ISC",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "postcss",
+      "version": "8.5.35",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "react",
+      "version": "18.3.1",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "react-dom",
+      "version": "18.3.1",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "react-refresh",
+      "version": "0.14.2",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "rollup",
+      "version": "4.71.1",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "scheduler",
+      "version": "0.23.2",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "semver",
+      "version": "6.3.2",
+      "spdx": "ISC",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "source-map-js",
+      "version": "1.3.0",
+      "spdx": "BSD-3-Clause",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "typescript",
+      "version": "5.7.2",
+      "spdx": "Apache-2.0",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "update-browserslist-db",
+      "version": "1.4.1",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "vite",
+      "version": "5.4.11",
+      "spdx": "MIT",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "yallist",
+      "version": "3.1.1",
+      "spdx": "ISC",
+      "role": "Frontend dependency from package-lock.json",
+      "kind": "transitive",
+      "ecosystem": "npm"
+    },
+    {
+      "package": "Node.js",
+      "version": "22",
+      "spdx": "MIT",
+      "role": "Frontend build runtime",
+      "kind": "runtime",
+      "ecosystem": "container"
     },
     {
       "package": "PostgreSQL",
       "version": "16",
       "spdx": "PostgreSQL",
-      "role": "Deployed database schema target"
+      "role": "Catalog database image",
+      "kind": "runtime",
+      "ecosystem": "container"
+    },
+    {
+      "package": "Redis",
+      "version": "7.2",
+      "spdx": "BSD-3-Clause",
+      "role": "Catalog cache image",
+      "kind": "runtime",
+      "ecosystem": "container"
     }
   ]
 }

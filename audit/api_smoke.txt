@@ -1,12 +1,12 @@
-Live uvicorn API smoke against the reference workspace
-generated_at: 2026-12-28T18:14:33.591136+00:00
-command: uvicorn main:app --app-dir /tmp/bb-ref/workspace/backend --port 8139
-GET /health -> 200 {'status': 'ok', 'units': 96, 'wards': 12}
-GET /api/v1/compatibility U-0001 for AB+ irradiated -> 200 compatible=True reasons=[]
-POST /api/v1/reservations Rh mismatch -> 422 code=INCOMPATIBLE_GROUP
-POST /api/v1/reservations U-0001 -> 201 status=RESERVED hold_expires_at=2027-01-06T08:00:00.082608+00:00
-POST /api/v1/reservations duplicate hold -> 409 code=UNIT_ALREADY_HELD
-POST issue -> 201 replayed=False action=ISSUED
-POST issue replay same key -> 200 replayed=True same_custody=True
-GET /api/v1/custody -> 200 total=1
-result: PASS
+API smoke against real PostgreSQL 16 and Redis 7.2 server processes
+generated_at: 2026-12-30T17:25:13.764176+00:00
+note: Docker was not available in the authoring sandbox, so the compose
+stack was not started under Docker. The same api code, pg8000 and
+redis-py drivers, schema.sql seeding, and tools/live_check.py that the
+compose verify service runs were exercised against locally running
+PostgreSQL 16 and Redis 7.2 servers with DATABASE_URL and REDIS_URL set.
+command: uvicorn main:app --app-dir workspace/backend, then python3 -B tools/live_check.py
+
+readiness: {"cache": {"connected": true, "detail": {"hits": 0, "keys": 0, "misses": 0}, "mode": "redis"}, "clock": {"now": "2027-01-04T08:00:00.452852+00:00", "pinned": false}, "database": {"connected": true, "detail": {"blood_units": 96, "crossmatches": 80, "wards": 12}, "mode": "postgresql"}, "service": "Blood Bank Catalog", "status": "ready", "version": "1.0.0"}
+live_check_exit_code: 0
+live_check: {"api": {"health": {"status": "ok", "units": 96, "wards": 12}, "ready_status": "ready"}, "cache": {"catalog_cache_keys": 2, "ping": true}, "database": {"blood_units": 96, "crossmatches": 80, "u0001_status": "AVAILABLE", "wards": 12}, "result": "PASS"}

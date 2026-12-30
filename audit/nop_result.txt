@@ -1,14 +1,14 @@
 Nop run against the initial workspace
-generated_at: 2026-12-28T18:19:13.250297+00:00
-command: /tmp/bb19239-clean-venv/bin/python -m pytest verifier -q -p no:cacheprovider
+generated_at: 2026-12-30T17:25:35.601851+00:00
+command: /tmp/bb-clean-venv/bin/python -B -m pytest verifier -q -p no:cacheprovider
 expected: nonzero exit, feature tests fail
 exit_code: 1
 
-...FFFFFFFFFFFF.FFFFFFFFsFFF                                             [100%]
+.........FFFFFFFFFFFF.FFFFFFFFsssFFF                                     [100%]
 =================================== FAILURES ===================================
 _____________________________ test_full_rbc_matrix _____________________________
 
-client = <conftest.AsgiClient object at 0x724e13d4c7a0>
+client = <conftest.AsgiClient object at 0x7eaadd5e17f0>
 
     def test_full_rbc_matrix(client):
         checked = 0
@@ -20,7 +20,7 @@ client = <conftest.AsgiClient object at 0x724e13d4c7a0>
 verifier/test_compatibility_matrix.py:45: 
 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
 
-client = <conftest.AsgiClient object at 0x724e13d4c7a0>, unit_id = 'U-0001'
+client = <conftest.AsgiClient object at 0x7eaadd5e17f0>, unit_id = 'U-0001'
 abo = 'O', rh = '-', irradiated = False
 
     def _preview(client, unit_id, abo, rh, irradiated=False):
@@ -35,12 +35,12 @@ abo = 'O', rh = '-', irradiated = False
         )
 >       assert response.status_code == 200
 E       assert 404 == 200
-E        +  where 404 = <conftest.AsgiResponse object at 0x724e13dcb0e0>.status_code
+E        +  where 404 = <conftest.AsgiResponse object at 0x7eaadd4737a0>.status_code
 
 verifier/test_compatibility_matrix.py:36: AssertionError
 ___________________________ test_full_plasma_matrix ____________________________
 
-client = <conftest.AsgiClient object at 0x724e13dcb860>
+client = <conftest.AsgiClient object at 0x7eaadd31fb60>
 
     def test_full_plasma_matrix(client):
         checked = 0
@@ -52,7 +52,7 @@ client = <conftest.AsgiClient object at 0x724e13dcb860>
 verifier/test_compatibility_matrix.py:56: 
 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
 
-client = <conftest.AsgiClient object at 0x724e13dcb860>, unit_id = 'U-0003'
+client = <conftest.AsgiClient object at 0x7eaadd31fb60>, unit_id = 'U-0003'
 abo = 'O', rh = '-', irradiated = False
 
     def _preview(client, unit_id, abo, rh, irradiated=False):
@@ -67,13 +67,13 @@ abo = 'O', rh = '-', irradiated = False
         )
 >       assert response.status_code == 200
 E       assert 404 == 200
-E        +  where 404 = <conftest.AsgiResponse object at 0x724e13e1a930>.status_code
+E        +  where 404 = <conftest.AsgiResponse object at 0x7eaadd2334d0>.status_code
 
 verifier/test_compatibility_matrix.py:36: AssertionError
 __________________ test_preview_reports_every_blocking_reason __________________
 
-client = <conftest.AsgiClient object at 0x724e13e1bce0>
-reserve = <function reserve.<locals>._reserve at 0x724e13465580>
+client = <conftest.AsgiClient object at 0x7eaadd21f6b0>
+reserve = <function reserve.<locals>._reserve at 0x7eaadd12ce00>
 
     def test_preview_reports_every_blocking_reason(client, reserve):
 >       expired = _preview(client, "U-0004", "AB", "+", irradiated=False)
@@ -81,7 +81,7 @@ reserve = <function reserve.<locals>._reserve at 0x724e13465580>
 verifier/test_compatibility_matrix.py:63: 
 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
 
-client = <conftest.AsgiClient object at 0x724e13e1bce0>, unit_id = 'U-0004'
+client = <conftest.AsgiClient object at 0x7eaadd21f6b0>, unit_id = 'U-0004'
 abo = 'AB', rh = '+', irradiated = False
 
     def _preview(client, unit_id, abo, rh, irradiated=False):
@@ -96,13 +96,13 @@ abo = 'AB', rh = '+', irradiated = False
         )
 >       assert response.status_code == 200
 E       assert 404 == 200
-E        +  where 404 = <conftest.AsgiResponse object at 0x724e134606e0>.status_code
+E        +  where 404 = <conftest.AsgiResponse object at 0x7eaadd111bb0>.status_code
 
 verifier/test_compatibility_matrix.py:36: AssertionError
 _____________________ test_reservation_listing_and_filters _____________________
 
-client = <conftest.AsgiClient object at 0x724e1344d400>
-reserve = <function reserve.<locals>._reserve at 0x724e13ddd260>
+client = <conftest.AsgiClient object at 0x7eaadd133d70>
+reserve = <function reserve.<locals>._reserve at 0x7eaadd058860>
 
     def test_reservation_listing_and_filters(client, reserve):
         first = reserve().json()
@@ -114,8 +114,8 @@ E       KeyError: 'total'
 verifier/test_compatibility_matrix.py:82: KeyError
 __________________ test_custody_ledger_preserves_action_order __________________
 
-client = <conftest.AsgiClient object at 0x724e13dfea20>
-reserve = <function reserve.<locals>._reserve at 0x724e13d942c0>
+client = <conftest.AsgiClient object at 0x7eaadd02d040>
+reserve = <function reserve.<locals>._reserve at 0x7eaadd2acc20>
 
     def test_custody_ledger_preserves_action_order(client, reserve):
         first = reserve().json()
@@ -127,8 +127,8 @@ E       KeyError: 'id'
 verifier/test_compatibility_matrix.py:98: KeyError
 ______________________ test_issue_after_release_conflicts ______________________
 
-client = <conftest.AsgiClient object at 0x724e13db1700>
-reserve = <function reserve.<locals>._reserve at 0x724e13ff3920>
+client = <conftest.AsgiClient object at 0x7eaadd2c0830>
+reserve = <function reserve.<locals>._reserve at 0x7eaadd3116c0>
 
     def test_issue_after_release_conflicts(client, reserve):
         reservation = reserve().json()
@@ -141,86 +141,86 @@ E       KeyError: 'id'
 verifier/test_compatibility_matrix.py:115: KeyError
 ______________ test_universal_donor_reserves_for_any_rbc_patient _______________
 
-reserve = <function reserve.<locals>._reserve at 0x724e13466520>
+reserve = <function reserve.<locals>._reserve at 0x7eaadd420180>
 
     def test_universal_donor_reserves_for_any_rbc_patient(reserve):
         response = reserve(unit_id="U-0001", abo="AB", rh="+", irradiated=True)
 >       assert response.status_code == 201
 E       assert 404 == 201
-E        +  where 404 = <conftest.AsgiResponse object at 0x724e1349bda0>.status_code
+E        +  where 404 = <conftest.AsgiResponse object at 0x7eaadd431550>.status_code
 
 verifier/test_crossmatch_rules.py:10: AssertionError
 ____________ test_rh_positive_unit_blocked_for_rh_negative_patient _____________
 
-reserve = <function reserve.<locals>._reserve at 0x724e13d5c220>
+reserve = <function reserve.<locals>._reserve at 0x7eaadd6d7600>
 
     def test_rh_positive_unit_blocked_for_rh_negative_patient(reserve):
         response = reserve(unit_id="U-0002", abo="A", rh="-")
 >       assert response.status_code == 422
 E       assert 404 == 422
-E        +  where 404 = <conftest.AsgiResponse object at 0x724e140075f0>.status_code
+E        +  where 404 = <conftest.AsgiResponse object at 0x7eaadd432390>.status_code
 
 verifier/test_crossmatch_rules.py:19: AssertionError
 ______________________ test_abo_incompatible_rbc_blocked _______________________
 
-reserve = <function reserve.<locals>._reserve at 0x724e13d967a0>
+reserve = <function reserve.<locals>._reserve at 0x7eaade0d9da0>
 
     def test_abo_incompatible_rbc_blocked(reserve):
         response = reserve(unit_id="U-0005", abo="A", rh="+")
 >       assert response.status_code == 422
 E       assert 404 == 422
-E        +  where 404 = <conftest.AsgiResponse object at 0x724e13dca0f0>.status_code
+E        +  where 404 = <conftest.AsgiResponse object at 0x7eaadd68bb30>.status_code
 
 verifier/test_crossmatch_rules.py:25: AssertionError
 ______________________ test_plasma_direction_is_inverted _______________________
 
-reserve = <function reserve.<locals>._reserve at 0x724e13ddf9c0>
+reserve = <function reserve.<locals>._reserve at 0x7eaadd5b1d00>
 
     def test_plasma_direction_is_inverted(reserve):
         ok = reserve(unit_id="U-0003", abo="O", rh="-")
 >       assert ok.status_code == 201
 E       assert 404 == 201
-E        +  where 404 = <conftest.AsgiResponse object at 0x724e13dfdfd0>.status_code
+E        +  where 404 = <conftest.AsgiResponse object at 0x7eaade01ba40>.status_code
 
 verifier/test_crossmatch_rules.py:31: AssertionError
 ______________ test_expired_unit_reports_403_before_compatibility ______________
 
-reserve = <function reserve.<locals>._reserve at 0x724e134eade0>
+reserve = <function reserve.<locals>._reserve at 0x7eaadd2f1da0>
 
     def test_expired_unit_reports_403_before_compatibility(reserve):
         response = reserve(unit_id="U-0004", abo="AB", rh="+")
 >       assert response.status_code == 403
 E       assert 404 == 403
-E        +  where 404 = <conftest.AsgiResponse object at 0x724e1351dbb0>.status_code
+E        +  where 404 = <conftest.AsgiResponse object at 0x7eaadd083a40>.status_code
 
 verifier/test_crossmatch_rules.py:39: AssertionError
 ____________________ test_irradiation_requirement_enforced _____________________
 
-reserve = <function reserve.<locals>._reserve at 0x724e134eaca0>
+reserve = <function reserve.<locals>._reserve at 0x7eaadcf25b20>
 
     def test_irradiation_requirement_enforced(reserve):
         response = reserve(unit_id="U-0005", abo="B", rh="-", irradiated=True)
 >       assert response.status_code == 422
 E       assert 404 == 422
-E        +  where 404 = <conftest.AsgiResponse object at 0x724e13e1a690>.status_code
+E        +  where 404 = <conftest.AsgiResponse object at 0x7eaaddfe4f20>.status_code
 
 verifier/test_crossmatch_rules.py:45: AssertionError
 ___________________ test_second_hold_on_same_unit_conflicts ____________________
 
-client = <conftest.AsgiClient object at 0x724e1344d400>
-reserve = <function reserve.<locals>._reserve at 0x724e13d5d3a0>
+client = <conftest.AsgiClient object at 0x7eaadcf64fb0>
+reserve = <function reserve.<locals>._reserve at 0x7eaaddef0720>
 
     def test_second_hold_on_same_unit_conflicts(client, reserve):
 >       assert reserve().status_code == 201
 E       assert 404 == 201
-E        +  where 404 = <conftest.AsgiResponse object at 0x724e13d60590>.status_code
-E        +    where <conftest.AsgiResponse object at 0x724e13d60590> = <function reserve.<locals>._reserve at 0x724e13d5d3a0>()
+E        +  where 404 = <conftest.AsgiResponse object at 0x7eaadcf304a0>.status_code
+E        +    where <conftest.AsgiResponse object at 0x7eaadcf304a0> = <function reserve.<locals>._reserve at 0x7eaaddef0720>()
 
 verifier/test_crossmatch_rules.py:55: AssertionError
 _____________ test_issue_is_idempotent_and_writes_one_custody_row ______________
 
-client = <conftest.AsgiClient object at 0x724e13d7f8c0>
-reserve = <function reserve.<locals>._reserve at 0x724e13536700>
+client = <conftest.AsgiClient object at 0x7eaadcf492e0>
+reserve = <function reserve.<locals>._reserve at 0x7eaadd6d5bc0>
 
     def test_issue_is_idempotent_and_writes_one_custody_row(client, reserve):
         reservation = reserve().json()
@@ -235,8 +235,8 @@ E       KeyError: 'id'
 verifier/test_crossmatch_rules.py:67: KeyError
 _____________________ test_issue_requires_idempotency_key ______________________
 
-client = <conftest.AsgiClient object at 0x724e1338ea50>
-reserve = <function reserve.<locals>._reserve at 0x724e13534fe0>
+client = <conftest.AsgiClient object at 0x7eaadd58a960>
+reserve = <function reserve.<locals>._reserve at 0x7eaadd420e00>
 
     def test_issue_requires_idempotency_key(client, reserve):
         reservation = reserve().json()
@@ -249,8 +249,8 @@ E       KeyError: 'id'
 verifier/test_crossmatch_rules.py:92: KeyError
 ________________ test_issue_with_new_key_after_issue_conflicts _________________
 
-client = <conftest.AsgiClient object at 0x724e140075c0>
-reserve = <function reserve.<locals>._reserve at 0x724e13d979c0>
+client = <conftest.AsgiClient object at 0x7eaaddfbbbf0>
+reserve = <function reserve.<locals>._reserve at 0x7eaadd310b80>
 
     def test_issue_with_new_key_after_issue_conflicts(client, reserve):
         reservation = reserve().json()
@@ -260,9 +260,9 @@ E       KeyError: 'id'
 verifier/test_crossmatch_rules.py:101: KeyError
 ____________________ test_hold_window_closes_after_48_hours ____________________
 
-app = <fastapi.applications.FastAPI object at 0x724e13dbeea0>
-client = <conftest.AsgiClient object at 0x724e13dd10a0>
-reserve = <function reserve.<locals>._reserve at 0x724e13ddc4a0>
+app = <fastapi.applications.FastAPI object at 0x7eaadd2c3590>
+client = <conftest.AsgiClient object at 0x7eaadd540b60>
+reserve = <function reserve.<locals>._reserve at 0x7eaadd2ad760>
 
     def test_hold_window_closes_after_48_hours(app, client, reserve):
         reservation = reserve().json()
@@ -277,8 +277,8 @@ E       KeyError: 'id'
 verifier/test_crossmatch_rules.py:111: KeyError
 _____________ test_release_returns_unit_to_stock_and_logs_custody ______________
 
-client = <conftest.AsgiClient object at 0x724e13dfd160>
-reserve = <function reserve.<locals>._reserve at 0x724e13393e20>
+client = <conftest.AsgiClient object at 0x7eaadd3b9a30>
+reserve = <function reserve.<locals>._reserve at 0x7eaade059f80>
 
     def test_release_returns_unit_to_stock_and_logs_custody(client, reserve):
         reservation = reserve().json()
@@ -291,8 +291,8 @@ E       KeyError: 'id'
 verifier/test_crossmatch_rules.py:122: KeyError
 _________________ test_release_of_issued_reservation_conflicts _________________
 
-client = <conftest.AsgiClient object at 0x724e1340ddf0>
-reserve = <function reserve.<locals>._reserve at 0x724e13ddf9c0>
+client = <conftest.AsgiClient object at 0x7eaadd37c7d0>
+reserve = <function reserve.<locals>._reserve at 0x7eaadd4d5d00>
 
     def test_release_of_issued_reservation_conflicts(client, reserve):
         reservation = reserve().json()
@@ -306,7 +306,7 @@ E       KeyError: 'id'
 verifier/test_crossmatch_rules.py:136: KeyError
 ________________ test_invalid_patient_group_is_validation_error ________________
 
-client = <conftest.AsgiClient object at 0x724e134376e0>
+client = <conftest.AsgiClient object at 0x7eaadd25d040>
 
     def test_invalid_patient_group_is_validation_error(client):
         response = client.post(
@@ -322,12 +322,12 @@ client = <conftest.AsgiClient object at 0x724e134376e0>
         )
 >       assert response.status_code == 422
 E       assert 404 == 422
-E        +  where 404 = <conftest.AsgiResponse object at 0x724e13437f20>.status_code
+E        +  where 404 = <conftest.AsgiResponse object at 0x7eaaddf58110>.status_code
 
 verifier/test_crossmatch_rules.py:159: AssertionError
 _______________ test_ten_way_race_for_rare_unit_yields_one_hold ________________
 
-app = <fastapi.applications.FastAPI object at 0x724e13d60590>
+app = <fastapi.applications.FastAPI object at 0x7eaadd609c10>
 
     def test_ten_way_race_for_rare_unit_yields_one_hold(app):
         outcomes = []
@@ -368,7 +368,7 @@ __________________ test_workbench_wires_reservation_workflow ___________________
         sources = _sources()
         joined = "\n".join(sources.values())
 >       assert "/api/v1/reservations" in joined
-E       assert '/api/v1/reservations' in 'import { useEffect, useMemo, useState } from "react";\nimport { fetchUnits, type BloodUnit } from "./api";\nimport Un...ith status " + response.status);\n  }\n  const body = await response.json();\n  return body.units as BloodUnit[];\n}\n'
+E       assert '/api/v1/reservations' in 'import { useMemo, useState } from "react";\nimport FilterBar from "./FilterBar";\nimport StatsPanel from "./StatsPane..."",\n  irradiatedOnly: false,\n};\n\nexport const BLOOD_GROUPS = ["O-", "O+", "A-", "A+", "B-", "B+", "AB-", "AB+"];\n'
 
 verifier/test_ui_contract.py:23: AssertionError
 _______________________ test_drawer_controls_and_alerts ________________________
@@ -405,4 +405,4 @@ FAILED verifier/test_crossmatch_rules.py::test_invalid_patient_group_is_validati
 FAILED verifier/test_reservation_concurrency.py::test_ten_way_race_for_rare_unit_yields_one_hold
 FAILED verifier/test_ui_contract.py::test_workbench_wires_reservation_workflow
 FAILED verifier/test_ui_contract.py::test_drawer_controls_and_alerts - Assert...
-23 failed, 4 passed, 1 skipped in 0.90s
+23 failed, 10 passed, 3 skipped in 2.71s

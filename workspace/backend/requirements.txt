@@ -1,3 +1,20 @@
+# Direct dependencies: FastAPI service, PostgreSQL driver, Redis driver.
 fastapi==0.115.6
 uvicorn==0.32.1
 pydantic==2.10.3
+pg8000==1.31.2
+redis==5.2.0
+# Transitive dependencies pinned so every install resolves the exact
+# package set recorded in the SPDX inventory.
+annotated-types==0.9.0
+anyio==4.17.0
+asn1crypto==1.5.1
+click==8.5.1
+h11==0.16.0
+idna==3.22
+pydantic-core==2.27.1
+python-dateutil==4.0.0
+scramp==1.5.0
+starlette==0.41.3
+typing-extensions==4.16.0
+tzdata==2026.6

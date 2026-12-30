@@ -1,1 +1,5 @@
+# Verifier runner with transitive pins matching the SPDX inventory.
 pytest==8.3.4
+iniconfig==2.3.1
+packaging==26.4
+pluggy==1.7.0

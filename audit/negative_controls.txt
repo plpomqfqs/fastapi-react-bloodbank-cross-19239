@@ -1,38 +1,38 @@
-Negative controls against mutated reference copies
-generated_at: 2026-12-28T18:19:17.243927+00:00
+Negative controls against deliberately broken reference copies
+generated_at: 2026-12-30T17:25:43.230792+00:00
 
 control: skip_compatibility_gate
 description: Compatibility check disabled in domain.py
-command: /tmp/bb19239-clean-venv/bin/python -m pytest verifier/test_crossmatch_rules.py::test_rh_positive_unit_blocked_for_rh_negative_patient verifier/test_crossmatch_rules.py::test_abo_incompatible_rbc_blocked verifier/test_crossmatch_rules.py::test_plasma_direction_is_inverted -q -p no:cacheprovider
+command: /tmp/bb-clean-venv/bin/python -B -m pytest verifier/test_crossmatch_rules.py::test_rh_positive_unit_blocked_for_rh_negative_patient verifier/test_crossmatch_rules.py::test_abo_incompatible_rbc_blocked verifier/test_crossmatch_rules.py::test_plasma_direction_is_inverted -q -p no:cacheprovider
 exit_code: 1
 verdict: REJECTED as expected
 FFF                                                                      [100%]
 =================================== FAILURES ===================================
 ____________ test_rh_positive_unit_blocked_for_rh_negative_patient _____________
 
-reserve = <function reserve.<locals>._reserve at 0x7e94b154fec0>
+reserve = <function reserve.<locals>._reserve at 0x7b6b0d5c82c0>
 
     def test_rh_positive_unit_blocked_for_rh_negative_patient(reserve):
         response = reserve(unit_id="U-0002", abo="A", rh="-")
 >       assert response.status_code == 422
 E       assert 201 == 422
-E        +  where 201 = <conftest.AsgiResponse object at 0x7e94b27a48c0>.status_code
+E        +  where 201 = <conftest.AsgiResponse object at 0x7b6b0d5e7ef0>.status_code
 
 verifier/test_crossmatch_rules.py:19: AssertionError
 ______________________ test_abo_incompatible_rbc_blocked _______________________
 
-reserve = <function reserve.<locals>._reserve at 0x7e94b1283100>
+reserve = <function reserve.<locals>._reserve at 0x7b6b0c9eb4c0>
 
     def test_abo_incompatible_rbc_blocked(reserve):
         response = reserve(unit_id="U-0005", abo="A", rh="+")
 >       assert response.status_code == 422
 E       assert 201 == 422
-E        +  where 201 = <conftest.AsgiResponse object at 0x7e94b1256270>.status_code
+E        +  where 201 = <conftest.AsgiResponse object at 0x7b6b0d393110>.status_code
 
 verifier/test_crossmatch_rules.py:25: AssertionError
 ______________________ test_plasma_direction_is_inverted _______________________
 
-reserve = <function reserve.<locals>._reserve at 0x7e94b12aaca0>
+reserve = <function reserve.<locals>._reserve at 0x7b6b0c985d00>
 
     def test_plasma_direction_is_inverted(reserve):
         ok = reserve(unit_id="U-0003", abo="O", rh="-")
@@ -40,38 +40,38 @@ reserve = <function reserve.<locals>._reserve at 0x7e94b12aaca0>
         blocked = reserve(unit_id="U-0006", abo="A", rh="+")
 >       assert blocked.status_code == 422
 E       assert 201 == 422
-E        +  where 201 = <conftest.AsgiResponse object at 0x7e94b12e33b0>.status_code
+E        +  where 201 = <conftest.AsgiResponse object at 0x7b6b0c99bb90>.status_code
 
 verifier/test_crossmatch_rules.py:33: AssertionError
 =========================== short test summary info ============================
 FAILED verifier/test_crossmatch_rules.py::test_rh_positive_unit_blocked_for_rh_negative_patient
 FAILED verifier/test_crossmatch_rules.py::test_abo_incompatible_rbc_blocked
 FAILED verifier/test_crossmatch_rules.py::test_plasma_direction_is_inverted
-3 failed in 0.50s
+3 failed in 0.64s
 
 control: unlocked_double_hold
-description: Partial unique index and held status check removed from store.py
-command: /tmp/bb19239-clean-venv/bin/python -m pytest verifier/test_crossmatch_rules.py::test_second_hold_on_same_unit_conflicts verifier/test_reservation_concurrency.py::test_ten_way_race_for_rare_unit_yields_one_hold -q -p no:cacheprovider
+description: Partial unique index removed from store.py and held check removed from domain.py
+command: /tmp/bb-clean-venv/bin/python -B -m pytest verifier/test_crossmatch_rules.py::test_second_hold_on_same_unit_conflicts verifier/test_reservation_concurrency.py::test_ten_way_race_for_rare_unit_yields_one_hold -q -p no:cacheprovider
 exit_code: 1
 verdict: REJECTED as expected
 FF                                                                       [100%]
 =================================== FAILURES ===================================
 ___________________ test_second_hold_on_same_unit_conflicts ____________________
 
-client = <conftest.AsgiClient object at 0x7ed9435e6f60>
-reserve = <function reserve.<locals>._reserve at 0x7ed94206ff60>
+client = <conftest.AsgiClient object at 0x78666732d040>
+reserve = <function reserve.<locals>._reserve at 0x786667278540>
 
     def test_second_hold_on_same_unit_conflicts(client, reserve):
         assert reserve().status_code == 201
         again = reserve(ward="W-02")
 >       assert again.status_code == 409
 E       assert 201 == 409
-E        +  where 201 = <conftest.AsgiResponse object at 0x7ed9435e7650>.status_code
+E        +  where 201 = <conftest.AsgiResponse object at 0x7866689c98b0>.status_code
 
 verifier/test_crossmatch_rules.py:57: AssertionError
 _______________ test_ten_way_race_for_rare_unit_yields_one_hold ________________
 
-app = <fastapi.applications.FastAPI object at 0x7ed941d820f0>
+app = <fastapi.applications.FastAPI object at 0x78666666eb40>
 
     def test_ten_way_race_for_rare_unit_yields_one_hold(app):
         outcomes = []
@@ -109,19 +109,19 @@ verifier/test_reservation_concurrency.py:34: AssertionError
 =========================== short test summary info ============================
 FAILED verifier/test_crossmatch_rules.py::test_second_hold_on_same_unit_conflicts
 FAILED verifier/test_reservation_concurrency.py::test_ten_way_race_for_rare_unit_yields_one_hold
-2 failed in 0.49s
+2 failed in 0.58s
 
 control: no_idempotency_or_hold_window
 description: Idempotency replay and 48 hour hold check removed from store.py
-command: /tmp/bb19239-clean-venv/bin/python -m pytest verifier/test_crossmatch_rules.py::test_issue_is_idempotent_and_writes_one_custody_row verifier/test_crossmatch_rules.py::test_hold_window_closes_after_48_hours -q -p no:cacheprovider
+command: /tmp/bb-clean-venv/bin/python -B -m pytest verifier/test_crossmatch_rules.py::test_issue_is_idempotent_and_writes_one_custody_row verifier/test_crossmatch_rules.py::test_hold_window_closes_after_48_hours -q -p no:cacheprovider
 exit_code: 1
 verdict: REJECTED as expected
 FF                                                                       [100%]
 =================================== FAILURES ===================================
 _____________ test_issue_is_idempotent_and_writes_one_custody_row ______________
 
-client = <conftest.AsgiClient object at 0x7d6c2cbda270>
-reserve = <function reserve.<locals>._reserve at 0x7d6c2b673ce0>
+client = <conftest.AsgiClient object at 0x7eaa24cdc920>
+reserve = <function reserve.<locals>._reserve at 0x7eaa2607c9a0>
 
     def test_issue_is_idempotent_and_writes_one_custody_row(client, reserve):
         reservation = reserve().json()
@@ -140,14 +140,14 @@ reserve = <function reserve.<locals>._reserve at 0x7d6c2b673ce0>
         )
 >       assert replay.status_code == 200
 E       assert 409 == 200
-E        +  where 409 = <conftest.AsgiResponse object at 0x7d6c2b9ae630>.status_code
+E        +  where 409 = <conftest.AsgiResponse object at 0x7eaa25e4fce0>.status_code
 
 verifier/test_crossmatch_rules.py:78: AssertionError
 ____________________ test_hold_window_closes_after_48_hours ____________________
 
-app = <fastapi.applications.FastAPI object at 0x7d6c2b690560>
-client = <conftest.AsgiClient object at 0x7d6c2b395e20>
-reserve = <function reserve.<locals>._reserve at 0x7d6c2b37f2e0>
+app = <fastapi.applications.FastAPI object at 0x7eaa23f62b70>
+client = <conftest.AsgiClient object at 0x7eaa23fcf650>
+reserve = <function reserve.<locals>._reserve at 0x7eaa24b1fb00>
 
     def test_hold_window_closes_after_48_hours(app, client, reserve):
         reservation = reserve().json()
@@ -159,32 +159,32 @@ reserve = <function reserve.<locals>._reserve at 0x7d6c2b37f2e0>
         )
 >       assert response.status_code == 410
 E       assert 201 == 410
-E        +  where 201 = <conftest.AsgiResponse object at 0x7d6c2b3acf20>.status_code
+E        +  where 201 = <conftest.AsgiResponse object at 0x7eaa23fe57c0>.status_code
 
 verifier/test_crossmatch_rules.py:115: AssertionError
 =========================== short test summary info ============================
 FAILED verifier/test_crossmatch_rules.py::test_issue_is_idempotent_and_writes_one_custody_row
 FAILED verifier/test_crossmatch_rules.py::test_hold_window_closes_after_48_hours
-2 failed in 0.51s
+2 failed in 0.59s
 
 control: skip_expiry_gate
 description: Expiry check disabled in domain.py
-command: /tmp/bb19239-clean-venv/bin/python -m pytest verifier/test_crossmatch_rules.py::test_expired_unit_reports_403_before_compatibility -q -p no:cacheprovider
+command: /tmp/bb-clean-venv/bin/python -B -m pytest verifier/test_crossmatch_rules.py::test_expired_unit_reports_403_before_compatibility -q -p no:cacheprovider
 exit_code: 1
 verdict: REJECTED as expected
 F                                                                        [100%]
 =================================== FAILURES ===================================
 ______________ test_expired_unit_reports_403_before_compatibility ______________
 
-reserve = <function reserve.<locals>._reserve at 0x796cc08b7f60>
+reserve = <function reserve.<locals>._reserve at 0x7e9d1bede160>
 
     def test_expired_unit_reports_403_before_compatibility(reserve):
         response = reserve(unit_id="U-0004", abo="AB", rh="+")
 >       assert response.status_code == 403
 E       assert 201 == 403
-E        +  where 201 = <conftest.AsgiResponse object at 0x796cc08130b0>.status_code
+E        +  where 201 = <conftest.AsgiResponse object at 0x7e9d1d37e210>.status_code
 
 verifier/test_crossmatch_rules.py:39: AssertionError
 =========================== short test summary info ============================
 FAILED verifier/test_crossmatch_rules.py::test_expired_unit_reports_403_before_compatibility
-1 failed in 0.44s
+1 failed in 0.49s

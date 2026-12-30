@@ -1,26 +1,26 @@
-import { useEffect, useMemo, useState } from "react";
-import { fetchUnits, type BloodUnit } from "./api";
+import { useMemo, useState } from "react";
+import FilterBar from "./FilterBar";
+import StatsPanel from "./StatsPanel";
 import UnitCatalog from "./UnitCatalog";
+import UnitDetail from "./UnitDetail";
+import WardDirectory from "./WardDirectory";
+import { useCatalog, useUnitHistory } from "./hooks";
+import { EMPTY_FILTERS, type BloodUnit, type CatalogFilters } from "./types";
+
+const FIXTURE_NOW_ISO = "2027-01-04T08:00:00+00:00";
 
 export default function App() {
-  const [units, setUnits] = useState<BloodUnit[]>([]);
+  const [filters, setFilters] = useState<CatalogFilters>(EMPTY_FILTERS);
   const [selected, setSelected] = useState<BloodUnit | null>(null);
-  const [groupFilter, setGroupFilter] = useState("ALL");
-  const [loadError, setLoadError] = useState("");
+  const catalog = useCatalog(filters);
+  const history = useUnitHistory(selected?.id ?? null);
 
-  useEffect(() => {
-    fetchUnits()
-      .then(setUnits)
-      .catch((error: Error) => setLoadError(error.message));
-  }, []);
-
-  const visible = useMemo(
-    () =>
-      groupFilter === "ALL"
-        ? units
-        : units.filter((unit) => unit.abo + unit.rh === groupFilter),
-    [units, groupFilter],
-  );
+  const selectedFresh = useMemo(() => {
+    if (!selected) {
+      return null;
+    }
+    return catalog.units.find((unit) => unit.id === selected.id) ?? selected;
+  }, [catalog.units, selected]);
 
   return (
     <main className="shell">
@@ -29,40 +29,43 @@ export default function App() {
           <h1>Blood Bank Workbench</h1>
           <p>Synthetic inventory for transfusion workflow evaluation.</p>
         </div>
-        <label className="filter">
-          Blood group
-          <select
-            aria-label="Filter by blood group"
-            value={groupFilter}
-            onChange={(event) => setGroupFilter(event.target.value)}
-          >
-            <option value="ALL">All groups</option>
-            {["O-", "O+", "A-", "A+", "B-", "B+", "AB-", "AB+"].map((group) => (
-              <option key={group} value={group}>
-                {group}
-              </option>
-            ))}
-          </select>
-        </label>
+        <button type="button" onClick={catalog.refresh}>
+          Refresh catalog
+        </button>
       </header>
-      {loadError ? (
+      {catalog.error ? (
         <div role="alert" className="alert alert-error">
-          {loadError}
+          {catalog.error}
         </div>
       ) : null}
+      <StatsPanel summary={catalog.summary} />
+      <FilterBar
+        filters={filters}
+        onChange={setFilters}
+        visibleCount={catalog.units.length}
+      />
       <section className="panel">
-        <UnitCatalog units={visible} selectedId={selected?.id ?? null} onSelect={setSelected} />
+        {catalog.loading && catalog.units.length === 0 ? (
+          <p>Loading catalog.</p>
+        ) : (
+          <UnitCatalog
+            units={catalog.units}
+            selectedId={selectedFresh?.id ?? null}
+            nowIso={FIXTURE_NOW_ISO}
+            onSelect={setSelected}
+          />
+        )}
       </section>
-      {selected ? (
-        <aside className="panel detail" aria-label="Selected unit detail">
-          <h2>{selected.id}</h2>
-          <p>
-            {selected.abo}
-            {selected.rh} {selected.component}, {selected.volume_ml} ml, shelf {selected.shelf},
-            expires {selected.expires_at.slice(0, 10)}.
+      {selectedFresh ? (
+        <UnitDetail unit={selectedFresh} history={history} wards={catalog.wards} />
+      ) : (
+        <section className="panel">
+          <p className="empty-note">
+            Select a catalog row to inspect the unit and its laboratory history.
           </p>
-        </aside>
-      ) : null}
+        </section>
+      )}
+      <WardDirectory wards={catalog.wards} />
     </main>
   );
 }

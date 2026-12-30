@@ -7,6 +7,7 @@ output and exit codes land in audit/ exactly as the runs produced them.
 
 from __future__ import annotations
 
+import argparse
 import os
 import shutil
 import subprocess
@@ -38,7 +39,7 @@ NEGATIVE_CONTROLS = [
     },
     {
         "name": "unlocked_double_hold",
-        "description": "Partial unique index and held status check removed from store.py",
+        "description": "Partial unique index removed from store.py and held check removed from domain.py",
         "edits": [
             (
                 "workspace/backend/store.py",
@@ -46,7 +47,7 @@ NEGATIVE_CONTROLS = [
                 "",
             ),
             (
-                "workspace/backend/store.py",
+                "workspace/backend/domain.py",
                 'if unit["status"] != "AVAILABLE":',
                 "if False:",
             ),
@@ -67,7 +68,7 @@ NEGATIVE_CONTROLS = [
             ),
             (
                 "workspace/backend/store.py",
-                'if datetime.fromisoformat(reservation["hold_expires_at"]) <= now:',
+                'if parse_iso(reservation["hold_expires_at"]) <= now:',
                 "if False:",
             ),
         ],
@@ -82,8 +83,8 @@ NEGATIVE_CONTROLS = [
         "edits": [
             (
                 "workspace/backend/domain.py",
-                "if expires_at <= now:",
-                "if False and expires_at <= now:",
+                'if parse_iso(unit["expires_at"]) <= now:',
+                'if False and parse_iso(unit["expires_at"]) <= now:',
             )
         ],
         "tests": [
@@ -115,7 +116,7 @@ def run(command, cwd: Path):
 
 
 def pytest_command(tests=None):
-    return [PYTHON, "-m", "pytest"] + (tests or ["verifier"]) + ["-q", "-p", "no:cacheprovider"]
+    return [PYTHON, "-B", "-m", "pytest"] + (tests or ["verifier"]) + ["-q", "-p", "no:cacheprovider"]
 
 
 def write_log(name: str, title: str, command, exit_code: int, output: str, expected: str):
@@ -145,6 +146,11 @@ def apply_patch(repo: Path, patch: str):
 
 
 def main() -> int:
+    global AUDIT
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--out-dir", default=str(AUDIT))
+    args = parser.parse_args()
+    AUDIT = Path(args.out_dir)
     failures = []
     with tempfile.TemporaryDirectory(prefix="bloodbank-matrix-") as tmp:
         base = Path(tmp)
@@ -165,7 +171,7 @@ def main() -> int:
             failures.append("reference failed")
 
         alt = fresh_copy(base, "alt")
-        apply_patch(alt, "solution/alt_impl/alt_impl.patch")
+        apply_patch(alt, "solution/alt_impl.patch")
         code, output = run(pytest_command(), alt)
         write_log("alt_impl_result.txt", "Alternative implementation run",
                   pytest_command(), code, output, "exit 0")
@@ -173,7 +179,7 @@ def main() -> int:
             failures.append("alt_impl failed")
 
         control_sections = [
-            "Negative controls against mutated reference copies",
+            "Negative controls against deliberately broken reference copies",
             "generated_at: " + datetime.now(timezone.utc).isoformat(),
             "",
         ]
@@ -184,7 +190,7 @@ def main() -> int:
                 path = repo / rel
                 text = path.read_text(encoding="utf-8")
                 if before not in text:
-                    raise RuntimeError("mutation anchor missing in " + rel)
+                    raise RuntimeError("control anchor missing in " + rel)
                 path.write_text(text.replace(before, after, 1), encoding="utf-8")
             command = pytest_command(control["tests"])
             code, output = run(command, repo)

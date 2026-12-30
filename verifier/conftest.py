@@ -86,8 +86,8 @@ class AsgiClient:
 
 
 def load_app():
-    for name in ("main", "store", "domain", "seed_bloodbank"):
-        sys.modules.pop(name, None)
+    for path in BACKEND.glob("*.py"):
+        sys.modules.pop(path.stem, None)
     if str(BACKEND) not in sys.path:
         sys.path.insert(0, str(BACKEND))
     module = importlib.import_module("main")

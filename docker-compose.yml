@@ -1,18 +1,23 @@
 services:
-  app:
+  api:
     build: .
     ports:
       - "8000:8000"
     environment:
       DATABASE_URL: postgresql://bloodbank:bloodbank-local@db:5432/bloodbank
+      REDIS_URL: redis://cache:6379/0
     depends_on:
       db:
         condition: service_healthy
+      cache:
+        condition: service_healthy
+    networks:
+      - backend
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/ready')"]
       interval: 5s
       timeout: 3s
-      retries: 12
+      retries: 24
   db:
     image: postgres:16-alpine
     environment:
@@ -20,9 +25,50 @@ services:
       POSTGRES_PASSWORD: bloodbank-local
       POSTGRES_DB: bloodbank
     volumes:
+      - pgdata:/var/lib/postgresql/data
       - ./workspace/backend/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    networks:
+      - backend
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U bloodbank -d bloodbank"]
       interval: 5s
       timeout: 3s
-      retries: 12
+      retries: 24
+  cache:
+    image: redis:7.2-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redisdata:/data
+    networks:
+      - backend
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 24
+  verify:
+    build: .
+    environment:
+      BB_API_URL: http://api:8000
+      DATABASE_URL: postgresql://bloodbank:bloodbank-local@db:5432/bloodbank
+      REDIS_URL: redis://cache:6379/0
+    depends_on:
+      api:
+        condition: service_healthy
+      db:
+        condition: service_healthy
+      cache:
+        condition: service_healthy
+    volumes:
+      - ./tools:/verify/tools:ro
+    networks:
+      - backend
+    command: ["python", "-B", "/verify/tools/live_check.py"]
+
+networks:
+  backend:
+    internal: true
+
+volumes:
+  pgdata:
+  redisdata:

@@ -1,0 +1,835 @@
+diff --git a/workspace/backend/compat_rules.py b/workspace/backend/compat_rules.py
+new file mode 100644
+index 0000000..0a96af8
+--- /dev/null
++++ b/workspace/backend/compat_rules.py
+@@ -0,0 +1,59 @@
++"""Antigen based compatibility verdicts for transfusion requests.
++
++A red cell bag is safe when every antigen it carries is already present
++in the patient, which makes O the universal red cell donor and AB the
++universal red cell recipient. Plasma carries the donor antibodies instead,
++so the containment test flips: the patient antigens must be contained in
++the donor group, making AB plasma universal. RhD only matters for red
++cells. Verdicts are returned as blocker tuples so callers can either list
++them all for a preview or raise the first for a reservation attempt.
++Expiry outranks group rules, irradiation follows them, and an existing
++hold is reported last.
++"""
++
++from clock import parse_iso
++
++ANTIGENS = {
++    "O": frozenset(),
++    "A": frozenset("A"),
++    "B": frozenset("B"),
++    "AB": frozenset("AB"),
++}
++
++
++def _group_ok(unit, patient_abo, patient_rh):
++    donor = ANTIGENS[unit["abo"]]
++    patient = ANTIGENS[patient_abo]
++    if unit["component"] == "PLASMA":
++        return patient <= donor
++    if not donor <= patient:
++        return False
++    return not (unit["rh"] == "+" and patient_rh == "-")
++
++
++def verdict(unit, patient_abo, patient_rh, needs_irradiated, moment):
++    """List of (status, code, message) blockers, empty when reservable."""
++    blockers = []
++    if parse_iso(unit["expires_at"]) <= moment:
++        blockers.append((
++            403, "UNIT_EXPIRED",
++            "Bag " + unit["id"] + " passed its expiry at " + unit["expires_at"],
++        ))
++    if not _group_ok(unit, patient_abo, patient_rh):
++        blockers.append((
++            422, "INCOMPATIBLE_GROUP",
++            "Patient group " + patient_abo + patient_rh
++            + " cannot receive " + unit["component"] + " bag "
++            + unit["abo"] + unit["rh"],
++        ))
++    if needs_irradiated and not unit["irradiated"]:
++        blockers.append((
++            422, "IRRADIATION_REQUIRED",
++            "Bag " + unit["id"] + " has not been irradiated",
++        ))
++    if unit["status"] != "AVAILABLE":
++        blockers.append((
++            409, "UNIT_ALREADY_HELD",
++            "Bag " + unit["id"] + " is currently " + unit["status"].lower(),
++        ))
++    return blockers
+diff --git a/workspace/backend/hold_registry.py b/workspace/backend/hold_registry.py
+new file mode 100644
+index 0000000..f68bdd0
+--- /dev/null
++++ b/workspace/backend/hold_registry.py
+@@ -0,0 +1,164 @@
++"""In memory hold registry guarded by one reentrant lock.
++
++All workflow state lives in dictionaries: units by identifier,
++reservations by identifier, custody entries in append order, and issue
++idempotency keys mapped to the custody entry they produced. Every public
++method takes the same lock for the whole read check write sequence, so a
++concurrent burst for one rare bag serialises and exactly one caller wins
++the hold. Catalog status changes are pushed out through a callback after
++the lock is released, keeping the repository and cache in step without
++holding the registry lock during outside calls.
++"""
++
++import threading
++import uuid
++from datetime import timedelta
++
++from clock import isoformat, parse_iso
++from compat_rules import verdict
++from errors import ApiError
++
++HOLD_HOURS = 48
++
++
++class HoldRegistry:
++    def __init__(self, units, status_sink=None):
++        self._mutex = threading.RLock()
++        self._units = {unit["id"]: dict(unit) for unit in units}
++        self._reservations = {}
++        self._custody = []
++        self._issue_keys = {}
++        self._status_sink = status_sink
++
++    def _push_status(self, unit_id, status):
++        if self._status_sink is not None:
++            self._status_sink(unit_id, status)
++
++    def _require_unit(self, unit_id):
++        unit = self._units.get(unit_id)
++        if unit is None:
++            raise ApiError(404, "UNIT_NOT_FOUND", "No such unit: " + unit_id)
++        return unit
++
++    def _require_reservation(self, reservation_id):
++        reservation = self._reservations.get(reservation_id)
++        if reservation is None:
++            raise ApiError(
++                404, "RESERVATION_NOT_FOUND", "No such reservation: " + reservation_id
++            )
++        return reservation
++
++    def preview(self, unit_id, patient_abo, patient_rh, needs_irradiated, moment):
++        with self._mutex:
++            unit = self._require_unit(unit_id)
++            blockers = verdict(
++                unit, patient_abo, patient_rh, needs_irradiated, moment
++            )
++        return {
++            "unit_id": unit_id,
++            "patient_abo": patient_abo,
++            "patient_rh": patient_rh,
++            "compatible": len(blockers) == 0,
++            "reasons": [code for _, code, _ in blockers],
++        }
++
++    def reserve(self, request, moment):
++        with self._mutex:
++            unit = self._require_unit(request["unit_id"])
++            blockers = verdict(
++                unit,
++                request["patient_abo"],
++                request["patient_rh"],
++                request["requires_irradiated"],
++                moment,
++            )
++            if blockers:
++                status, code, message = blockers[0]
++                raise ApiError(status, code, message)
++            reservation = {
++                "id": "RSV-" + uuid.uuid4().hex[:10],
++                "unit_id": request["unit_id"],
++                "ward_id": request["ward_id"],
++                "patient_abo": request["patient_abo"],
++                "patient_rh": request["patient_rh"],
++                "requires_irradiated": bool(request["requires_irradiated"]),
++                "requested_by": request["requested_by"],
++                "status": "RESERVED",
++                "created_at": isoformat(moment),
++                "hold_expires_at": isoformat(moment + timedelta(hours=HOLD_HOURS)),
++            }
++            self._reservations[reservation["id"]] = reservation
++            unit["status"] = "RESERVED"
++            snapshot = dict(reservation)
++        self._push_status(snapshot["unit_id"], "RESERVED")
++        return snapshot
++
++    def fetch(self, reservation_id):
++        with self._mutex:
++            return dict(self._require_reservation(reservation_id))
++
++    def search(self, status=None, unit_id=None):
++        with self._mutex:
++            rows = [dict(row) for row in self._reservations.values()]
++        if status:
++            rows = [row for row in rows if row["status"] == status]
++        if unit_id:
++            rows = [row for row in rows if row["unit_id"] == unit_id]
++        rows.sort(key=lambda row: (row["created_at"], row["id"]))
++        return rows
++
++    def _record(self, reservation, action, actor, key, moment):
++        entry = {
++            "id": "LED-" + uuid.uuid4().hex[:10],
++            "reservation_id": reservation["id"],
++            "unit_id": reservation["unit_id"],
++            "action": action,
++            "actor": actor,
++            "idempotency_key": key,
++            "recorded_at": isoformat(moment),
++        }
++        self._custody.append(entry)
++        return dict(entry)
++
++    def issue(self, reservation_id, actor, key, moment):
++        with self._mutex:
++            if key in self._issue_keys:
++                entry = self._issue_keys[key]
++                owner = self._reservations[entry["reservation_id"]]
++                return dict(owner), dict(entry), True
++            reservation = self._require_reservation(reservation_id)
++            if reservation["status"] != "RESERVED":
++                raise ApiError(
++                    409, "RESERVATION_NOT_ACTIVE",
++                    "Reservation already " + reservation["status"].lower(),
++                )
++            if parse_iso(reservation["hold_expires_at"]) <= moment:
++                raise ApiError(
++                    410, "HOLD_EXPIRED", "Hold window closed before issue"
++                )
++            entry = self._record(reservation, "ISSUED", actor, key, moment)
++            self._issue_keys[key] = entry
++            reservation["status"] = "ISSUED"
++            self._units[reservation["unit_id"]]["status"] = "ISSUED"
++            snapshot = dict(reservation)
++        self._push_status(snapshot["unit_id"], "ISSUED")
++        return snapshot, entry, False
++
++    def release(self, reservation_id, actor, moment):
++        with self._mutex:
++            reservation = self._require_reservation(reservation_id)
++            if reservation["status"] != "RESERVED":
++                raise ApiError(
++                    409, "RESERVATION_NOT_ACTIVE",
++                    "Reservation already " + reservation["status"].lower(),
++                )
++            entry = self._record(reservation, "RELEASED", actor, None, moment)
++            reservation["status"] = "RELEASED"
++            self._units[reservation["unit_id"]]["status"] = "AVAILABLE"
++            snapshot = dict(reservation)
++        self._push_status(snapshot["unit_id"], "AVAILABLE")
++        return snapshot, entry
++
++    def ledger(self):
++        with self._mutex:
++            return [dict(entry) for entry in self._custody]
+diff --git a/workspace/backend/main.py b/workspace/backend/main.py
+index edc09e3..5463f6c 100644
+--- a/workspace/backend/main.py
++++ b/workspace/backend/main.py
+@@ -20,6 +20,8 @@ from cache import make_cache
+ from clock import Clock
+ from config import Settings
+ from errors import register_error_handlers
++from hold_registry import HoldRegistry
++from reservation_api import reservation_router
+ from repository import make_repository
+ from routes_catalog import build_catalog_router
+ from routes_health import build_health_router
+@@ -44,8 +46,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
+     app.state.repository = repository
+     app.state.cache = cache
+ 
++    def sink(unit_id, status):
++        repository.update_unit_status(unit_id, status)
++        cache.invalidate_prefix("bb:")
++
++    registry = HoldRegistry(repository.list_units(), status_sink=sink)
++    app.state.hold_registry = registry
++
+     app.include_router(build_health_router(repository, cache, clock, resolved))
+     app.include_router(build_catalog_router(repository, cache, clock, resolved))
++    app.include_router(reservation_router(registry, clock))
+ 
+     dist = Path(__file__).resolve().parent.parent / "frontend" / "dist"
+     if dist.is_dir():
+diff --git a/workspace/backend/reservation_api.py b/workspace/backend/reservation_api.py
+new file mode 100644
+index 0000000..0c6b712
+--- /dev/null
++++ b/workspace/backend/reservation_api.py
+@@ -0,0 +1,115 @@
++"""HTTP surface for the hold registry, with hand checked payloads.
++
++Bodies arrive as plain dictionaries and are validated field by field so
++refusals can name the offending field. Patient group vocabularies are
++checked here rather than in the registry, keeping the registry focused on
++state transitions. Issue demands an Idempotency-Key header; replaying a
++key returns the original custody entry with a 200 instead of writing a
++second ledger row.
++"""
++
++from fastapi import APIRouter, Header, Query, Request
++from fastapi.responses import JSONResponse
++
++from errors import ApiError
++
++ABO = {"O", "A", "B", "AB"}
++RH = {"+", "-"}
++
++
++def _bad(field, value):
++    return ApiError(
++        422, "VALIDATION_ERROR",
++        "Field " + field + " does not accept " + repr(value),
++    )
++
++
++def _checked_request(body):
++    if not isinstance(body, dict):
++        raise _bad("body", body)
++    for field in ("unit_id", "ward_id", "requested_by"):
++        if not isinstance(body.get(field), str) or not body[field].strip():
++            raise _bad(field, body.get(field))
++    if body.get("patient_abo") not in ABO:
++        raise _bad("patient_abo", body.get("patient_abo"))
++    if body.get("patient_rh") not in RH:
++        raise _bad("patient_rh", body.get("patient_rh"))
++    return {
++        "unit_id": body["unit_id"],
++        "ward_id": body["ward_id"],
++        "patient_abo": body["patient_abo"],
++        "patient_rh": body["patient_rh"],
++        "requires_irradiated": bool(body.get("requires_irradiated", False)),
++        "requested_by": body["requested_by"],
++    }
++
++
++async def _actor(request):
++    try:
++        body = await request.json()
++    except Exception:
++        body = {}
++    if isinstance(body, dict) and isinstance(body.get("actor"), str):
++        return body["actor"]
++    return "ward-staff"
++
++
++def reservation_router(registry, clock):
++    router = APIRouter(tags=["holds"])
++
++    @router.post("/api/v1/reservations", status_code=201)
++    async def create(request: Request):
++        return registry.reserve(_checked_request(await request.json()), clock.now())
++
++    @router.get("/api/v1/reservations")
++    def index(status: str | None = Query(default=None),
++              unit_id: str | None = Query(default=None)):
++        rows = registry.search(status=status, unit_id=unit_id)
++        return {"reservations": rows, "total": len(rows)}
++
++    @router.get("/api/v1/reservations/{reservation_id}")
++    def show(reservation_id: str):
++        return registry.fetch(reservation_id)
++
++    @router.post("/api/v1/reservations/{reservation_id}/issue")
++    async def issue(reservation_id: str, request: Request,
++                    idempotency_key: str | None = Header(
++                        default=None, alias="Idempotency-Key")):
++        if not idempotency_key:
++            raise ApiError(
++                400, "IDEMPOTENCY_KEY_REQUIRED",
++                "Send an Idempotency-Key header to issue a unit",
++            )
++        reservation, entry, replayed = registry.issue(
++            reservation_id, await _actor(request), idempotency_key, clock.now()
++        )
++        return JSONResponse(
++            {"reservation": reservation, "custody": entry, "replayed": replayed},
++            status_code=200 if replayed else 201,
++        )
++
++    @router.post("/api/v1/reservations/{reservation_id}/release", status_code=201)
++    async def release(reservation_id: str, request: Request):
++        reservation, entry = registry.release(
++            reservation_id, await _actor(request), clock.now()
++        )
++        return {"reservation": reservation, "custody": entry, "replayed": False}
++
++    @router.get("/api/v1/custody")
++    def custody():
++        rows = registry.ledger()
++        return {"custody": rows, "total": len(rows)}
++
++    @router.get("/api/v1/compatibility")
++    def preview(unit_id: str = Query(...), patient_abo: str = Query(...),
++                patient_rh: str = Query(...),
++                requires_irradiated: bool = Query(default=False)):
++        if patient_abo not in ABO:
++            raise _bad("patient_abo", patient_abo)
++        if patient_rh not in RH:
++            raise _bad("patient_rh", patient_rh)
++        return registry.preview(
++            unit_id, patient_abo, patient_rh, requires_irradiated, clock.now()
++        )
++
++    return router
+diff --git a/workspace/frontend/src/App.tsx b/workspace/frontend/src/App.tsx
+index a884042..613c4a1 100644
+--- a/workspace/frontend/src/App.tsx
++++ b/workspace/frontend/src/App.tsx
+@@ -1,6 +1,8 @@
+-import { useMemo, useState } from "react";
++import { useEffect, useMemo, useState } from "react";
+ import FilterBar from "./FilterBar";
+ import StatsPanel from "./StatsPanel";
++import TransfusionDrawer from "./TransfusionDrawer";
++import { loadLedger, type LedgerEntry } from "./api";
+ import UnitCatalog from "./UnitCatalog";
+ import UnitDetail from "./UnitDetail";
+ import WardDirectory from "./WardDirectory";
+@@ -14,6 +16,17 @@ export default function App() {
+   const [selected, setSelected] = useState<BloodUnit | null>(null);
+   const catalog = useCatalog(filters);
+   const history = useUnitHistory(selected?.id ?? null);
++  const [notice, setNotice] = useState<{ text: string; failed: boolean } | null>(null);
++  const [ledger, setLedger] = useState<LedgerEntry[]>([]);
++
++  function reloadAll() {
++    catalog.refresh();
++    loadLedger().then(setLedger).catch(() => setLedger([]));
++  }
++
++  useEffect(() => {
++    loadLedger().then(setLedger).catch(() => setLedger([]));
++  }, []);
+ 
+   const selectedFresh = useMemo(() => {
+     if (!selected) {
+@@ -38,6 +51,14 @@ export default function App() {
+           {catalog.error}
+         </div>
+       ) : null}
++      {notice ? (
++        <div
++          role="alert"
++          className={notice.failed ? "alert alert-error" : "alert alert-ok"}
++        >
++          {notice.text}
++        </div>
++      ) : null}
+       <StatsPanel summary={catalog.summary} />
+       <FilterBar
+         filters={filters}
+@@ -57,7 +78,15 @@ export default function App() {
+         )}
+       </section>
+       {selectedFresh ? (
+-        <UnitDetail unit={selectedFresh} history={history} wards={catalog.wards} />
++        <>
++          <TransfusionDrawer
++            unit={selectedFresh}
++            wards={catalog.wards}
++            notify={(text, failed) => setNotice({ text, failed })}
++            reload={reloadAll}
++          />
++          <UnitDetail unit={selectedFresh} history={history} wards={catalog.wards} />
++        </>
+       ) : (
+         <section className="panel">
+           <p className="empty-note">
+@@ -65,6 +94,21 @@ export default function App() {
+           </p>
+         </section>
+       )}
++      <section className="panel">
++        <h2>Chain of custody</h2>
++        {ledger.length === 0 ? (
++          <p className="empty-note">Ledger is empty.</p>
++        ) : (
++          <ul className="ledger-list">
++            {ledger.map((entry) => (
++              <li key={entry.id}>
++                {entry.recorded_at.slice(0, 16)} {entry.action} {entry.unit_id}{" "}
++                by {entry.actor}
++              </li>
++            ))}
++          </ul>
++        )}
++      </section>
+       <WardDirectory wards={catalog.wards} />
+     </main>
+   );
+diff --git a/workspace/frontend/src/TransfusionDrawer.tsx b/workspace/frontend/src/TransfusionDrawer.tsx
+new file mode 100644
+index 0000000..b773c71
+--- /dev/null
++++ b/workspace/frontend/src/TransfusionDrawer.tsx
+@@ -0,0 +1,223 @@
++import { useEffect, useReducer, useRef } from "react";
++import {
++  ApiClientError,
++  loadPreview,
++  postIssue,
++  postRelease,
++  postReservation,
++  type HoldRecord,
++} from "./api";
++import { BLOOD_GROUPS, type BloodUnit, type Ward } from "./types";
++
++interface FormState {
++  group: string;
++  ward: string;
++  requester: string;
++  irradiated: boolean;
++  hold: HoldRecord | null;
++  warning: string;
++  busy: boolean;
++}
++
++type Action =
++  | { type: "field"; patch: Partial<FormState> }
++  | { type: "hold"; hold: HoldRecord | null }
++  | { type: "warning"; warning: string }
++  | { type: "busy"; busy: boolean };
++
++function reducer(state: FormState, action: Action): FormState {
++  switch (action.type) {
++    case "field":
++      return { ...state, ...action.patch };
++    case "hold":
++      return { ...state, hold: action.hold };
++    case "warning":
++      return { ...state, warning: action.warning };
++    case "busy":
++      return { ...state, busy: action.busy };
++  }
++}
++
++interface Props {
++  unit: BloodUnit;
++  wards: Ward[];
++  notify: (message: string, failed: boolean) => void;
++  reload: () => void;
++}
++
++export default function TransfusionDrawer({ unit, wards, notify, reload }: Props) {
++  const [form, dispatch] = useReducer(reducer, {
++    group: "O-",
++    ward: "W-01",
++    requester: "ward-nurse",
++    irradiated: false,
++    hold: null,
++    warning: "",
++    busy: false,
++  });
++  const issueKey = useRef("");
++
++  useEffect(() => {
++    dispatch({ type: "hold", hold: null });
++    issueKey.current = "";
++  }, [unit.id]);
++
++  useEffect(() => {
++    let live = true;
++    loadPreview(unit.id, form.group, form.irradiated)
++      .then((preview) => {
++        if (live) {
++          dispatch({
++            type: "warning",
++            warning: preview.compatible
++              ? ""
++              : "Preview blockers: " + preview.reasons.join(", "),
++          });
++        }
++      })
++      .catch(() => undefined);
++    return () => {
++      live = false;
++    };
++  }, [unit.id, form.group, form.irradiated]);
++
++  async function run(work: () => Promise<void>) {
++    dispatch({ type: "busy", busy: true });
++    try {
++      await work();
++      reload();
++    } catch (caught) {
++      const text =
++        caught instanceof ApiClientError
++          ? caught.code + " " + caught.message
++          : "Workflow request failed";
++      notify(text, true);
++    } finally {
++      dispatch({ type: "busy", busy: false });
++    }
++  }
++
++  const held = form.hold?.status === "RESERVED";
++
++  return (
++    <section className="panel hold-panel" aria-label="Unit hold controls">
++      <h2>Hold controls for {unit.id}</h2>
++      <div className="hold-grid">
++        <label>
++          Patient blood group
++          <select
++            aria-label="Patient blood group"
++            value={form.group}
++            onChange={(event) =>
++              dispatch({ type: "field", patch: { group: event.target.value } })
++            }
++          >
++            {BLOOD_GROUPS.map((group) => (
++              <option key={group}>{group}</option>
++            ))}
++          </select>
++        </label>
++        <label>
++          Destination ward
++          <select
++            aria-label="Destination ward"
++            value={form.ward}
++            onChange={(event) =>
++              dispatch({ type: "field", patch: { ward: event.target.value } })
++            }
++          >
++            {wards.map((ward) => (
++              <option key={ward.id} value={ward.id}>
++                {ward.name}
++              </option>
++            ))}
++          </select>
++        </label>
++        <label>
++          Requester name
++          <input
++            value={form.requester}
++            onChange={(event) =>
++              dispatch({ type: "field", patch: { requester: event.target.value } })
++            }
++          />
++        </label>
++        <label className="checkbox-filter">
++          <input
++            type="checkbox"
++            checked={form.irradiated}
++            onChange={(event) =>
++              dispatch({
++                type: "field",
++                patch: { irradiated: event.target.checked },
++              })
++            }
++          />
++          Requires irradiated
++        </label>
++      </div>
++      {form.warning ? <p className="hold-warning">{form.warning}</p> : null}
++      {form.hold ? (
++        <p>
++          Hold {form.hold.id}: {form.hold.status} until{" "}
++          {form.hold.hold_expires_at.slice(0, 16)}
++        </p>
++      ) : null}
++      <div className="hold-actions">
++        <button
++          type="button"
++          className="primary"
++          disabled={form.busy || held}
++          onClick={() =>
++            run(async () => {
++              const hold = await postReservation({
++                unit_id: unit.id,
++                ward_id: form.ward,
++                patient_abo: form.group.slice(0, -1),
++                patient_rh: form.group.slice(-1),
++                requires_irradiated: form.irradiated,
++                requested_by: form.requester,
++              });
++              issueKey.current =
++                "alt-issue-" + hold.id + "-" + Math.random().toString(16).slice(2);
++              dispatch({ type: "hold", hold });
++              notify("Reserved " + unit.id, false);
++            })
++          }
++        >
++          Reserve unit
++        </button>
++        <button
++          type="button"
++          disabled={form.busy || !held}
++          onClick={() =>
++            run(async () => {
++              const result = await postIssue(
++                form.hold!.id,
++                form.requester,
++                issueKey.current,
++              );
++              dispatch({ type: "hold", hold: result.reservation });
++              notify("Issued " + unit.id, false);
++            })
++          }
++        >
++          Issue unit
++        </button>
++        <button
++          type="button"
++          disabled={form.busy || !held}
++          onClick={() =>
++            run(async () => {
++              const result = await postRelease(form.hold!.id, form.requester);
++              dispatch({ type: "hold", hold: result.reservation });
++              notify("Released " + unit.id, false);
++            })
++          }
++        >
++          Release hold
++        </button>
++      </div>
++    </section>
++  );
++}
+diff --git a/workspace/frontend/src/api.ts b/workspace/frontend/src/api.ts
+index c85bd5c..ca1e700 100644
+--- a/workspace/frontend/src/api.ts
++++ b/workspace/frontend/src/api.ts
+@@ -100,3 +100,84 @@ export async function fetchUnitCrossmatches(
+   );
+   return body.crossmatches;
+ }
++
++export interface HoldRecord {
++  id: string;
++  unit_id: string;
++  ward_id: string;
++  status: string;
++  hold_expires_at: string;
++}
++
++export interface LedgerEntry {
++  id: string;
++  reservation_id: string;
++  unit_id: string;
++  action: string;
++  actor: string;
++  recorded_at: string;
++}
++
++async function send<T>(
++  path: string,
++  payload: Record<string, unknown>,
++  extraHeaders: Record<string, string> = {},
++): Promise<T> {
++  const response = await fetch(path, {
++    method: "POST",
++    headers: { "Content-Type": "application/json", ...extraHeaders },
++    body: JSON.stringify(payload),
++  });
++  return readJson<T>(response, "Workflow request");
++}
++
++export function postReservation(payload: {
++  unit_id: string;
++  ward_id: string;
++  patient_abo: string;
++  patient_rh: string;
++  requires_irradiated: boolean;
++  requested_by: string;
++}): Promise<HoldRecord> {
++  return send<HoldRecord>("/api/v1/reservations", payload);
++}
++
++export function postIssue(
++  reservationId: string,
++  actor: string,
++  key: string,
++): Promise<{ reservation: HoldRecord; custody: LedgerEntry; replayed: boolean }> {
++  return send(
++    "/api/v1/reservations/" + reservationId + "/issue",
++    { actor },
++    { "Idempotency-Key": key },
++  );
++}
++
++export function postRelease(
++  reservationId: string,
++  actor: string,
++): Promise<{ reservation: HoldRecord; custody: LedgerEntry }> {
++  return send("/api/v1/reservations/" + reservationId + "/release", { actor });
++}
++
++export async function loadLedger(): Promise<LedgerEntry[]> {
++  const response = await fetch("/api/v1/custody");
++  const body = await readJson<{ custody: LedgerEntry[] }>(response, "Ledger request");
++  return body.custody;
++}
++
++export async function loadPreview(
++  unitId: string,
++  group: string,
++  irradiated: boolean,
++): Promise<{ compatible: boolean; reasons: string[] }> {
++  const query = new URLSearchParams({
++    unit_id: unitId,
++    patient_abo: group.slice(0, -1),
++    patient_rh: group.slice(-1),
++    requires_irradiated: irradiated ? "true" : "false",
++  });
++  const response = await fetch("/api/v1/compatibility?" + query.toString());
++  return readJson(response, "Preview request");
++}
+diff --git a/workspace/frontend/src/styles.css b/workspace/frontend/src/styles.css
+index d28599c..9047db6 100644
+--- a/workspace/frontend/src/styles.css
++++ b/workspace/frontend/src/styles.css
+@@ -302,3 +302,40 @@ button:disabled {
+     margin-left: 0;
+   }
+ }
++
++.hold-panel h2 {
++  margin-top: 0;
++}
++
++.hold-grid {
++  display: flex;
++  flex-wrap: wrap;
++  gap: 14px;
++  align-items: end;
++}
++
++.hold-grid label {
++  display: grid;
++  gap: 6px;
++  font-size: 13px;
++  font-weight: 600;
++}
++
++.hold-warning {
++  color: #7c1626;
++  font-weight: 700;
++}
++
++.hold-actions {
++  display: flex;
++  gap: 10px;
++  margin-top: 12px;
++}
++
++.ledger-list {
++  margin: 0;
++  padding-left: 18px;
++  display: grid;
++  gap: 4px;
++  font-size: 14px;
++}

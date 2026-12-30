@@ -1,8 +1,8 @@
 Reference solution run
-generated_at: 2026-12-28T18:19:15.213563+00:00
-command: /tmp/bb19239-clean-venv/bin/python -m pytest verifier -q -p no:cacheprovider
+generated_at: 2026-12-30T17:25:39.650203+00:00
+command: /tmp/bb-clean-venv/bin/python -B -m pytest verifier -q -p no:cacheprovider
 expected: exit 0
 exit_code: 0
 
-........................s...                                             [100%]
-27 passed, 1 skipped in 1.44s
+..............................sss...                                     [100%]
+33 passed, 3 skipped in 3.53s

@@ -1,25 +1,31 @@
 Clean verifier environment run
-generated_at: 2026-12-28T18:19:03Z
-command: python3 -m venv /tmp/bb19239-clean-venv && pip install -r workspace/backend/requirements.txt -r verifier/requirements.txt
-verifier_requirements:
-pytest==8.3.4
+generated_at: 2026-12-30T17:25:52.014217+00:00
+command: python3 -m venv /tmp/bb-clean-venv && pip install -r workspace/backend/requirements.txt -r verifier/requirements.txt
 installed_packages:
 annotated-types==0.9.0
-anyio==4.16.0
+anyio==4.17.0
+asn1crypto==1.5.1
 click==8.5.1
 fastapi==0.115.6
 h11==0.16.0
 idna==3.22
 iniconfig==2.3.1
 packaging==26.4
+pg8000==1.31.2
 pip==24.0
 pluggy==1.7.0
 pydantic==2.10.3
 pydantic_core==2.27.1
 pytest==8.3.4
+python-dateutil==4.0.0
+redis==5.2.0
+scramp==1.5.0
 starlette==0.41.3
 typing_extensions==4.16.0
+tzdata==2026.6
 uvicorn==0.32.1
-mpl_transitive_http_packages_present: 0
-third_party_http_client: none, verifier uses the pure standard library ASGI caller in verifier/conftest.py
-matrix: nop 23 failed/4 passed/1 skipped, reference 27 passed/1 skipped, alt_impl 27 passed/1 skipped, 4 negative controls rejected
+copyleft_packages_present: 0
+third_party_http_client: none, verifier uses the standard library ASGI caller in verifier/conftest.py and urllib in the live module
+matrix: nop 23 failed/10 passed/3 skipped, reference 33 passed/3 skipped, alt 33 passed/3 skipped, 4 negative controls rejected
+docker: not available in the authoring sandbox; compose stack not started under Docker
+live_drivers: PostgreSQL 16 and Redis 7.2 server processes run locally, see audit/api_smoke.txt

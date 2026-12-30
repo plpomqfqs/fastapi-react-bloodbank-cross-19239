@@ -137,31 +137,168 @@ button:disabled {
   border: 1px solid #bfe0c2;
 }
 
-.drawer {
-  display: grid;
-  gap: 12px;
+.detail h2 {
+  margin-top: 0;
 }
 
-.drawer .row {
+.filter-bar {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px;
   align-items: end;
+  gap: 14px;
 }
 
-.drawer label {
-  display: grid;
-  gap: 6px;
+.checkbox-filter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 10px;
+}
+
+.filter-count {
+  margin: 0 0 10px auto;
+  color: #6d6259;
   font-size: 13px;
   font-weight: 600;
 }
 
-.custody {
+.stats-panel {
+  display: grid;
+  gap: 12px;
+}
+
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+}
+
+.stat {
+  display: grid;
+  gap: 4px;
+  padding: 12px;
+  border: 1px solid #efe7e1;
+  border-radius: 10px;
+  background: #fffdfb;
+}
+
+.stat-value {
+  font-size: 24px;
+  font-weight: 700;
+  color: #8c1d2f;
+}
+
+.stat-label {
+  font-size: 13px;
+  color: #6d6259;
+}
+
+.group-strip,
+.shelf-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.group-chip,
+.shelf-chip {
+  border: 1px solid #e3d9d2;
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  background: #faf0ec;
+}
+
+.scarce-note {
   margin: 0;
-  padding-left: 18px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #8a5a00;
+}
+
+.expiry-soon {
+  color: #8a5a00;
+  font-weight: 700;
+}
+
+.expiry-expired {
+  color: #7c1626;
+  font-weight: 700;
+}
+
+.empty-note {
+  margin: 0;
+  color: #6d6259;
   font-size: 14px;
 }
 
-.detail h2 {
+.detail-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+  margin: 0 0 12px;
+}
+
+.detail-grid dt {
+  font-size: 12px;
+  font-weight: 700;
+  color: #6d6259;
+  text-transform: uppercase;
+}
+
+.detail-grid dd {
+  margin: 4px 0 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.history-list {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 14px;
+  display: grid;
+  gap: 4px;
+}
+
+.ward-panel h2 {
   margin-top: 0;
+}
+
+.ward-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+}
+
+.ward-card {
+  border: 1px solid #efe7e1;
+  border-radius: 10px;
+  padding: 12px;
+  background: #fffdfb;
+}
+
+.ward-card h3 {
+  margin: 0 0 6px;
+  font-size: 15px;
+}
+
+.ward-card p {
+  margin: 0 0 6px;
+  font-size: 13px;
+}
+
+.ward-meta {
+  color: #6d6259;
+}
+
+@media (max-width: 720px) {
+  .masthead {
+    flex-direction: column;
+    align-items: start;
+  }
+
+  .filter-count {
+    margin-left: 0;
+  }
 }

@@ -1,0 +1,13 @@
+{
+  "generated_at": "2026-12-30T17:25:52.875063+00:00",
+  "src_files": 29,
+  "src_bytes": 74290,
+  "duplication_rate": 0.164,
+  "orphan_modules": [],
+  "spoiler_hits": [],
+  "bare_word_pattern_hits": [],
+  "patch_similarity": 0.0904,
+  "reference_patch_bytes": 47441,
+  "alt_patch_bytes": 27854,
+  "result": "PASS"
+}

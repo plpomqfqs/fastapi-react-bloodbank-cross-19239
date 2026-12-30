@@ -1,95 +1,51 @@
-"""Blood-bank inventory catalog service (initial workspace).
+"""Blood bank inventory catalog service.
 
-This is the starting point for the task. It serves a read only catalog of
-synthetic blood units, wards, and historical crossmatch rows. The feature
-work described in instruction.md adds compatibility gated reservations,
-exclusive unit holds, and an idempotent chain of custody ledger on top of
-these routes without breaking them.
+The application factory wires the catalog repository, the read cache, and
+the service clock into the HTTP routers, then serves the built React
+workbench from the same process when a frontend bundle is present. With
+DATABASE_URL and REDIS_URL configured, catalog rows live in PostgreSQL and
+cached reads live in Redis; without them the deterministic embedded
+catalog and a process local cache serve the identical routes offline.
 """
 
 from __future__ import annotations
 
-import time
-from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from seed_bloodbank import FIXTURE_EPOCH, WARDS, build_crossmatches, build_units
+from cache import make_cache
+from clock import Clock
+from config import Settings
+from errors import register_error_handlers
+from repository import make_repository
+from routes_catalog import build_catalog_router
+from routes_health import build_health_router
 
 
-class Clock:
-    """Fixture epoch clock that advances with real elapsed time.
+def create_app(settings: Settings | None = None) -> FastAPI:
+    resolved = settings if settings is not None else Settings.from_env()
+    clock = Clock()
+    repository = make_repository(resolved)
+    cache = make_cache(resolved)
 
-    Tests may pin the clock with set() so hold window and expiry behaviour
-    stay deterministic on any machine.
-    """
-
-    def __init__(self, epoch: datetime = FIXTURE_EPOCH):
-        self._epoch = epoch
-        self._started = time.monotonic()
-        self._pinned = None
-
-    def now(self) -> datetime:
-        if self._pinned is not None:
-            return self._pinned
-        return self._epoch + timedelta(seconds=time.monotonic() - self._started)
-
-    def set(self, moment: datetime) -> None:
-        self._pinned = moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
-
-
-def create_app() -> FastAPI:
-    app = FastAPI(title="Blood Bank Catalog", version="0.1.0")
+    app = FastAPI(title=resolved.service_name, version=resolved.service_version)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=["*"],
         allow_methods=["*"],
         allow_headers=["*"],
     )
-    app.state.clock = Clock()
-    units = build_units()
-    crossmatches = build_crossmatches()
+    register_error_handlers(app)
+    app.state.settings = resolved
+    app.state.clock = clock
+    app.state.repository = repository
+    app.state.cache = cache
 
-    @app.get("/health")
-    def health():
-        return {"status": "ok", "units": len(units), "wards": len(WARDS)}
-
-    @app.get("/api/v1/units")
-    def list_units(
-        abo: str | None = Query(default=None),
-        rh: str | None = Query(default=None),
-        component: str | None = Query(default=None),
-        status: str | None = Query(default=None),
-        limit: int = Query(default=200, ge=1, le=500),
-    ):
-        rows = units
-        if abo:
-            rows = [u for u in rows if u["abo"] == abo]
-        if rh:
-            rows = [u for u in rows if u["rh"] == rh]
-        if component:
-            rows = [u for u in rows if u["component"] == component]
-        if status:
-            rows = [u for u in rows if u["status"] == status]
-        return {"units": rows[:limit], "total": len(rows)}
-
-    @app.get("/api/v1/units/{unit_id}")
-    def get_unit(unit_id: str):
-        for unit in units:
-            if unit["id"] == unit_id:
-                return unit
-        raise HTTPException(status_code=404, detail={"code": "UNIT_NOT_FOUND", "message": "Unknown blood unit"})
-
-    @app.get("/api/v1/wards")
-    def list_wards():
-        return {"wards": WARDS}
-
-    @app.get("/api/v1/crossmatches")
-    def list_crossmatches(limit: int = Query(default=200, ge=1, le=500)):
-        return {"crossmatches": crossmatches[:limit], "total": len(crossmatches)}
+    app.include_router(build_health_router(repository, cache, clock, resolved))
+    app.include_router(build_catalog_router(repository, cache, clock, resolved))
 
     dist = Path(__file__).resolve().parent.parent / "frontend" / "dist"
     if dist.is_dir():

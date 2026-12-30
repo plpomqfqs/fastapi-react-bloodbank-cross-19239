@@ -1,11 +1,11 @@
 # Blood bank crossmatch reservations
 
 You are extending a hospital blood bank inventory catalog. The initial
-workspace serves a read only catalog of synthetic blood units, wards, and
-historical crossmatch rows through FastAPI, with a React catalog page on
-top. Transfusion staff need the working half of the product: reserve a
-specific bag for a patient, issue it inside a hold window, or release it
-back to stock, with every movement written to a chain of custody ledger.
+workspace serves a catalog of synthetic blood units, wards, and historical
+crossmatch rows through FastAPI, with a React workbench on top. Transfusion
+staff need the working half of the product: reserve a specific bag for a
+patient, issue it inside a hold window, or release it back to stock, with
+every movement written to a chain of custody ledger.
 
 All data is synthetic and seeded with seed 519239. The fixture epoch is
 2027-01-04T08:00:00Z, and the service clock starts there so expiry and hold
@@ -13,12 +13,37 @@ behaviour reproduce on any machine. Unit U-0001 is a rare irradiated
 O negative red cell unit, U-0004 is already expired, and U-0003 is
 AB positive plasma. There are 96 units, 12 wards, and 80 crossmatch rows.
 
-## What to build
+## Runtime stack
 
-Keep every catalog route working exactly as it does now, then add the
-reservation workflow to the API and the React workbench.
+The backend requirements pin FastAPI, Uvicorn, and Pydantic plus the real
+service drivers: pg8000 for PostgreSQL and redis-py for Redis, with every
+transitive package pinned as well. When DATABASE_URL is set, catalog rows
+live in PostgreSQL through pg8000 and schema.sql is applied and seeded at
+startup. When REDIS_URL is set, catalog list and inventory summary reads
+are cached in Redis under bb: keys with a short time to live. Without
+those variables the same routes run on the deterministic embedded catalog
+and a process local cache, which is how the offline verifier exercises the
+service. GET /health returns the minimal status payload and
+GET /health/ready reports the active database and cache modes with live
+probe results.
 
-### Reservation rules
+The compose stack runs four services on an internal backend network. The
+db service is PostgreSQL 16 with schema.sql applied at initialisation, the
+cache service is Redis 7.2, the api service builds from the Dockerfile and
+waits for both to report healthy, and the verify service runs
+tools/live_check.py from the same image, talking to api over HTTP and
+confirming the catalog through direct PostgreSQL and Redis connections.
+Catalog reads include GET /api/v1/units with group, component, status,
+shelf, irradiation, and search filters plus sorting and pagination,
+GET /api/v1/units/{id}, GET /api/v1/wards and GET /api/v1/wards/{id},
+GET /api/v1/crossmatches, and statistics at /api/v1/stats/inventory,
+/api/v1/stats/expiry, and /api/v1/stats/crossmatches. Keep every catalog
+route working exactly as it does now, then add the reservation workflow
+to the API and the React workbench. Unit status changes from the workflow
+must be visible in catalog reads, and cached catalog payloads must not
+serve stale stock after a movement.
+
+## Reservation rules
 
 POST /api/v1/reservations accepts unit_id, ward_id, patient_abo,
 patient_rh, requires_irradiated, and requested_by. On success it returns
@@ -41,7 +66,7 @@ Compatibility is enforced on the server:
 5. An unknown unit returns 404. Invalid patient groups fail request
    validation with 422.
 
-### Exclusive holds
+## Exclusive holds
 
 A physical bag can carry only one active hold. A second reservation for a
 held unit returns 409 with code UNIT_ALREADY_HELD, and ten concurrent
@@ -50,7 +75,7 @@ responses with no double reserved bag. Enforce this where races cannot
 slip through, for example with a database partial unique index inside a
 write transaction, or with a lock that covers the whole state transition.
 
-### Issue, release, and custody
+## Issue, release, and custody
 
 POST /api/v1/reservations/{id}/issue requires an Idempotency-Key header;
 without one it returns 400 with code IDEMPOTENCY_KEY_REQUIRED. The first
@@ -72,14 +97,15 @@ GET /api/v1/compatibility previews a unit against a patient group without
 reserving it, returning compatible plus a reasons list drawn from the same
 error codes, so the drawer can warn staff before they commit.
 
-### React workbench
+## React workbench
 
 Selecting a catalog row opens a reservation drawer. Staff pick the patient
 blood group, ward, requester, and irradiation requirement, then reserve,
 issue, or release from the drawer. Server refusals and successes surface
 in an alert region, the catalog refreshes after each action, and the chain
-of custody ledger renders below the catalog. The group filter and catalog
-table from the initial workspace keep working.
+of custody ledger renders below the catalog. The group filter, inventory
+summary, ward directory, and catalog table from the initial workspace keep
+working.
 
 ## Verification
 
@@ -93,5 +119,7 @@ bash verifier/run_verifier.sh
 The verifier is behavior only. It drives the HTTP API and reads the
 frontend contract, so any architecture that honours the rules above
 passes, while skipped compatibility checks, unlocked holds, or missing
-idempotency fail. A Playwright module covers the deployed browser flow
-when BB_E2E_URL points at a running stack.
+idempotency fail. Against a deployed stack, set BB_API_URL to the api
+origin to run the live HTTP module, and BB_E2E_URL plus a Playwright
+Chromium install to run the browser flow. The compose verify service
+covers the cross container catalog, database, and cache checks.

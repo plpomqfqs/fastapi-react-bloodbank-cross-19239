@@ -1,32 +1,36 @@
 diff --git a/workspace/backend/domain.py b/workspace/backend/domain.py
 new file mode 100644
-index 0000000..142f0fc
+index 0000000..1bebf7a
 --- /dev/null
 +++ b/workspace/backend/domain.py
-@@ -0,0 +1,88 @@
-+"""Transfusion compatibility rules shared by every store implementation.
+@@ -0,0 +1,99 @@
++"""Clinical gate for reserving a blood unit for a patient.
 +
-+Red cell compatibility follows donor antigen containment: a recipient may
-+receive red cells whose ABO antigens are a subset of their own, and an
-+Rh negative recipient must never receive Rh positive red cells. Plasma
-+compatibility inverts the ABO direction because the risk sits in donor
-+antibodies, and Rh typing does not gate plasma issue in this workflow.
++Red cells and plasma follow opposite ABO directions. Red cell risk comes
++from donor antigens, so donor groups must be contained in the patient
++group and an Rh positive unit must never go to an Rh negative patient.
++Plasma risk comes from donor antibodies, which inverts the ABO direction
++and removes the Rh gate. Expiry is reported before compatibility so staff
++see the disposal reason first, and irradiation is checked after group
++compatibility. The gate returns every blocking reason for previews and
++raises the first one, in that precedence order, for reservations.
 +"""
 +
 +from __future__ import annotations
 +
-+from datetime import datetime, timedelta
++from datetime import datetime
 +
-+HOLD_WINDOW = timedelta(hours=48)
++from clock import parse_iso
++from errors import ApiError
 +
-+_RBC_RECIPIENTS = {
++RBC_RECIPIENTS = {
 +    "O": {"O", "A", "B", "AB"},
 +    "A": {"A", "AB"},
 +    "B": {"B", "AB"},
 +    "AB": {"AB"},
 +}
 +
-+_PLASMA_RECIPIENTS = {
++PLASMA_RECIPIENTS = {
 +    "AB": {"O", "A", "B", "AB"},
 +    "A": {"A", "O"},
 +    "B": {"B", "O"},
@@ -34,295 +38,234 @@ index 0000000..142f0fc
 +}
 +
 +
-+class DomainError(Exception):
-+    def __init__(self, status_code: int, code: str, message: str):
-+        super().__init__(message)
-+        self.status_code = status_code
-+        self.code = code
-+        self.message = message
-+
-+
 +def abo_rh_compatible(unit: dict, patient_abo: str, patient_rh: str) -> bool:
++    """True when the unit group may be given to the patient group."""
 +    if unit["component"] == "PLASMA":
-+        return patient_abo in _PLASMA_RECIPIENTS[unit["abo"]]
-+    if patient_abo not in _RBC_RECIPIENTS[unit["abo"]]:
++        return patient_abo in PLASMA_RECIPIENTS[unit["abo"]]
++    if patient_abo not in RBC_RECIPIENTS[unit["abo"]]:
 +        return False
 +    if unit["rh"] == "+" and patient_rh == "-":
 +        return False
 +    return True
 +
 +
-+def check_reservable(unit: dict, patient_abo: str, patient_rh: str,
-+                    requires_irradiated: bool, now: datetime) -> None:
-+    """Raise DomainError when a unit may not be held for this patient.
-+
-+    Order matters for the API contract: an expired bag reports 403 even
-+    when it would also be incompatible, so staff see the disposal reason
-+    first.
-+    """
-+    expires_at = datetime.fromisoformat(unit["expires_at"])
-+    if expires_at <= now:
-+        raise DomainError(403, "UNIT_EXPIRED", "Blood unit has expired and must not be issued")
-+    if not abo_rh_compatible(unit, patient_abo, patient_rh):
-+        raise DomainError(422, "INCOMPATIBLE_GROUP", "Unit group is not compatible with the patient group")
-+    if requires_irradiated and not unit["irradiated"]:
-+        raise DomainError(422, "IRRADIATION_REQUIRED", "Patient requires an irradiated unit")
-+
-+
-+def compatibility_report(unit: dict, patient_abo: str, patient_rh: str,
-+                         requires_irradiated: bool, now: datetime) -> dict:
-+    """Explain, without reserving, whether a unit fits a patient.
-+
-+    The workbench drawer calls this as staff change the patient group, so
-+    the reasons list uses the same codes the reservation endpoint returns.
-+    """
++def blocking_reasons(
++    unit: dict,
++    patient_abo: str,
++    patient_rh: str,
++    requires_irradiated: bool,
++    now: datetime,
++) -> list[dict]:
++    """Every clinical reason this unit cannot be reserved, in order."""
 +    reasons = []
-+    if datetime.fromisoformat(unit["expires_at"]) <= now:
-+        reasons.append("UNIT_EXPIRED")
++    if parse_iso(unit["expires_at"]) <= now:
++        reasons.append({
++            "status": 403,
++            "code": "UNIT_EXPIRED",
++            "message": "Unit " + unit["id"] + " expired at " + unit["expires_at"],
++        })
 +    if not abo_rh_compatible(unit, patient_abo, patient_rh):
-+        reasons.append("INCOMPATIBLE_GROUP")
++        reasons.append({
++            "status": 422,
++            "code": "INCOMPATIBLE_GROUP",
++            "message": (
++                unit["component"] + " unit " + unit["abo"] + unit["rh"]
++                + " is not compatible with patient group "
++                + patient_abo + patient_rh
++            ),
++        })
 +    if requires_irradiated and not unit["irradiated"]:
-+        reasons.append("IRRADIATION_REQUIRED")
++        reasons.append({
++            "status": 422,
++            "code": "IRRADIATION_REQUIRED",
++            "message": "Unit " + unit["id"] + " is not irradiated",
++        })
 +    if unit["status"] != "AVAILABLE":
-+        reasons.append("UNIT_ALREADY_HELD")
-+    return {
-+        "unit_id": unit["id"],
-+        "patient_abo": patient_abo,
-+        "patient_rh": patient_rh,
-+        "compatible": not reasons,
-+        "reasons": reasons,
-+    }
++        reasons.append({
++            "status": 409,
++            "code": "UNIT_ALREADY_HELD",
++            "message": "Unit " + unit["id"] + " is " + unit["status"].lower(),
++        })
++    return reasons
++
++
++def enforce_reservable(
++    unit: dict,
++    patient_abo: str,
++    patient_rh: str,
++    requires_irradiated: bool,
++    now: datetime,
++) -> None:
++    """Raise the highest precedence blocking reason as an ApiError."""
++    reasons = blocking_reasons(
++        unit, patient_abo, patient_rh, requires_irradiated, now
++    )
++    if reasons:
++        first = reasons[0]
++        raise ApiError(first["status"], first["code"], first["message"])
 diff --git a/workspace/backend/main.py b/workspace/backend/main.py
-index fb41540..ee5f630 100644
+index edc09e3..a66eda2 100644
 --- a/workspace/backend/main.py
 +++ b/workspace/backend/main.py
-@@ -1,10 +1,9 @@
--"""Blood-bank inventory catalog service (initial workspace).
-+"""Blood-bank transfusion workbench service.
+@@ -23,6 +23,8 @@ from errors import register_error_handlers
+ from repository import make_repository
+ from routes_catalog import build_catalog_router
+ from routes_health import build_health_router
++from routes_reservations import build_reservation_router
++from store import make_reservation_store
  
--This is the starting point for the task. It serves a read only catalog of
--synthetic blood units, wards, and historical crossmatch rows. The feature
--work described in instruction.md adds compatibility gated reservations,
--exclusive unit holds, and an idempotent chain of custody ledger on top of
--these routes without breaking them.
-+Catalog routes from the initial workspace stay intact. On top of them this
-+service adds compatibility gated reservations with exclusive unit holds, a
-+48 hour hold window, and an idempotent chain of custody ledger for issue
-+and release actions.
- """
  
- from __future__ import annotations
-@@ -12,20 +11,20 @@ from __future__ import annotations
- import time
- from datetime import datetime, timedelta, timezone
- from pathlib import Path
+ def create_app(settings: Settings | None = None) -> FastAPI:
+@@ -47,6 +49,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
+     app.include_router(build_health_router(repository, cache, clock, resolved))
+     app.include_router(build_catalog_router(repository, cache, clock, resolved))
+ 
++    def on_status_change(unit_id: str, status: str) -> None:
++        repository.update_unit_status(unit_id, status)
++        cache.invalidate_prefix("bb:")
++
++    reservation_store = make_reservation_store(
++        resolved, repository.list_units(), on_status_change
++    )
++    app.state.reservation_store = reservation_store
++    app.include_router(build_reservation_router(reservation_store, clock))
++
+     dist = Path(__file__).resolve().parent.parent / "frontend" / "dist"
+     if dist.is_dir():
+         app.mount("/", StaticFiles(directory=str(dist), html=True), name="spa")
+diff --git a/workspace/backend/routes_reservations.py b/workspace/backend/routes_reservations.py
+new file mode 100644
+index 0000000..94ab3aa
+--- /dev/null
++++ b/workspace/backend/routes_reservations.py
+@@ -0,0 +1,110 @@
++"""Reservation workflow HTTP routes.
++
++The drawer workflow is reserve, then issue inside the hold window or
++release back to stock. Issue requires an Idempotency-Key header so a
++retried request from a ward terminal can never write a second custody
++record for the same bag. Compatibility preview shares the clinical gate
++with reservation creation, so the warning staff see before committing is
++exactly the refusal they would receive afterwards.
++"""
++
++from __future__ import annotations
++
 +from typing import Literal
- 
--from fastapi import FastAPI, HTTPException, Query
-+from fastapi import FastAPI, Header, HTTPException, Query, Response
- from fastapi.middleware.cors import CORSMiddleware
- from fastapi.staticfiles import StaticFiles
++
++from fastapi import APIRouter, Header, Query, Response
 +from pydantic import BaseModel, Field
- 
--from seed_bloodbank import FIXTURE_EPOCH, WARDS, build_crossmatches, build_units
-+from domain import DomainError, compatibility_report
-+from seed_bloodbank import FIXTURE_EPOCH
-+from store import BloodBankStore
- 
- 
- class Clock:
--    """Fixture epoch clock that advances with real elapsed time.
--
--    Tests may pin the clock with set() so hold window and expiry behaviour
--    stay deterministic on any machine.
--    """
-+    """Fixture epoch clock that advances with real elapsed time."""
- 
-     def __init__(self, epoch: datetime = FIXTURE_EPOCH):
-         self._epoch = epoch
-@@ -41,21 +40,43 @@ class Clock:
-         self._pinned = moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
- 
- 
--def create_app() -> FastAPI:
--    app = FastAPI(title="Blood Bank Catalog", version="0.1.0")
-+class ReservationRequest(BaseModel):
++
++from clock import Clock
++from errors import ApiError
++
++AboGroup = Literal["O", "A", "B", "AB"]
++RhFactor = Literal["+", "-"]
++
++
++class ReservationCreate(BaseModel):
 +    unit_id: str = Field(min_length=1)
 +    ward_id: str = Field(min_length=1)
-+    patient_abo: Literal["O", "A", "B", "AB"]
-+    patient_rh: Literal["+", "-"]
++    patient_abo: AboGroup
++    patient_rh: RhFactor
 +    requires_irradiated: bool = False
 +    requested_by: str = Field(min_length=1)
 +
 +
-+class ActorRequest(BaseModel):
-+    actor: str = Field(min_length=1)
++class ActorBody(BaseModel):
++    actor: str = "blood-bank-staff"
 +
 +
-+def _raise(error: DomainError):
-+    raise HTTPException(
-+        status_code=error.status_code,
-+        detail={"code": error.code, "message": error.message},
-+    )
++def build_reservation_router(store, clock: Clock) -> APIRouter:
++    router = APIRouter(tags=["reservations"])
 +
++    @router.post("/api/v1/reservations", status_code=201)
++    def create_reservation(payload: ReservationCreate):
++        return store.create_reservation(payload.model_dump(), clock.now())
 +
-+def create_app(store: BloodBankStore | None = None) -> FastAPI:
-+    app = FastAPI(title="Blood Bank Workbench", version="1.0.0")
-     app.add_middleware(
-         CORSMiddleware,
-         allow_origins=["*"],
-         allow_methods=["*"],
-         allow_headers=["*"],
-     )
--    app.state.clock = Clock()
--    units = build_units()
--    crossmatches = build_crossmatches()
-+    clock = Clock()
-+    app.state.clock = clock
-+    bank = store or BloodBankStore()
-+    app.state.store = bank
- 
-     @app.get("/health")
-     def health():
--        return {"status": "ok", "units": len(units), "wards": len(WARDS)}
-+        units, total = bank.list_units(limit=1)
-+        return {"status": "ok", "units": total, "wards": len(bank.wards)}
- 
-     @app.get("/api/v1/units")
-     def list_units(
-@@ -65,31 +86,103 @@ def create_app() -> FastAPI:
-         status: str | None = Query(default=None),
-         limit: int = Query(default=200, ge=1, le=500),
-     ):
--        rows = units
--        if abo:
--            rows = [u for u in rows if u["abo"] == abo]
--        if rh:
--            rows = [u for u in rows if u["rh"] == rh]
--        if component:
--            rows = [u for u in rows if u["component"] == component]
--        if status:
--            rows = [u for u in rows if u["status"] == status]
--        return {"units": rows[:limit], "total": len(rows)}
-+        units, total = bank.list_units(abo, rh, component, status, limit)
-+        return {"units": units, "total": total}
- 
-     @app.get("/api/v1/units/{unit_id}")
-     def get_unit(unit_id: str):
--        for unit in units:
--            if unit["id"] == unit_id:
--                return unit
--        raise HTTPException(status_code=404, detail={"code": "UNIT_NOT_FOUND", "message": "Unknown blood unit"})
-+        unit = bank.get_unit(unit_id)
-+        if unit is None:
-+            raise HTTPException(
-+                status_code=404,
-+                detail={"code": "UNIT_NOT_FOUND", "message": "Unknown blood unit"},
-+            )
-+        return unit
- 
-     @app.get("/api/v1/wards")
-     def list_wards():
--        return {"wards": WARDS}
-+        return {"wards": bank.wards}
- 
-     @app.get("/api/v1/crossmatches")
-     def list_crossmatches(limit: int = Query(default=200, ge=1, le=500)):
--        return {"crossmatches": crossmatches[:limit], "total": len(crossmatches)}
-+        return {"crossmatches": bank.crossmatches[:limit], "total": len(bank.crossmatches)}
-+
-+    @app.post("/api/v1/reservations", status_code=201)
-+    def create_reservation(payload: ReservationRequest):
-+        try:
-+            return bank.reserve(payload.model_dump(), clock.now())
-+        except DomainError as error:
-+            _raise(error)
-+
-+    @app.get("/api/v1/compatibility")
-+    def check_compatibility(
-+        unit_id: str = Query(min_length=1),
-+        patient_abo: Literal["O", "A", "B", "AB"] = Query(),
-+        patient_rh: Literal["+", "-"] = Query(),
-+        requires_irradiated: bool = Query(default=False),
-+    ):
-+        unit = bank.get_unit(unit_id)
-+        if unit is None:
-+            raise HTTPException(
-+                status_code=404,
-+                detail={"code": "UNIT_NOT_FOUND", "message": "Unknown blood unit"},
-+            )
-+        return compatibility_report(
-+            unit, patient_abo, patient_rh, requires_irradiated, clock.now()
-+        )
-+
-+    @app.get("/api/v1/reservations")
++    @router.get("/api/v1/reservations")
 +    def list_reservations(
 +        status: str | None = Query(default=None),
 +        unit_id: str | None = Query(default=None),
-+        limit: int = Query(default=200, ge=1, le=500),
 +    ):
-+        rows = bank.list_reservations(status, unit_id, limit)
++        rows = store.list_reservations(status=status, unit_id=unit_id)
 +        return {"reservations": rows, "total": len(rows)}
 +
-+    @app.get("/api/v1/reservations/{reservation_id}")
++    @router.get("/api/v1/reservations/{reservation_id}")
 +    def get_reservation(reservation_id: str):
-+        reservation = bank.get_reservation(reservation_id)
-+        if reservation is None:
-+            raise HTTPException(
-+                status_code=404,
-+                detail={"code": "RESERVATION_NOT_FOUND", "message": "Unknown reservation"},
-+            )
-+        return reservation
++        return store.get_reservation(reservation_id)
 +
-+    @app.post("/api/v1/reservations/{reservation_id}/issue")
++    @router.post("/api/v1/reservations/{reservation_id}/issue")
 +    def issue_reservation(
 +        reservation_id: str,
-+        payload: ActorRequest,
-+        response: Response,
++        payload: ActorBody | None = None,
 +        idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
 +    ):
 +        if not idempotency_key:
-+            raise HTTPException(
-+                status_code=400,
-+                detail={"code": "IDEMPOTENCY_KEY_REQUIRED", "message": "Send an Idempotency-Key header"},
++            raise ApiError(
++                400,
++                "IDEMPOTENCY_KEY_REQUIRED",
++                "Issue requires an Idempotency-Key header",
 +            )
-+        try:
-+            record, replayed = bank.issue(
-+                reservation_id, payload.actor, idempotency_key, clock.now()
-+            )
-+        except DomainError as error:
-+            _raise(error)
-+        response.status_code = 200 if replayed else 201
-+        return {"custody": record, "replayed": replayed}
++        actor = payload.actor if payload else "blood-bank-staff"
++        reservation, custody, replayed = store.issue(
++            reservation_id, actor, idempotency_key, clock.now()
++        )
++        body = {"reservation": reservation, "custody": custody, "replayed": replayed}
++        return Response(
++            content=_json(body),
++            status_code=200 if replayed else 201,
++            media_type="application/json",
++        )
 +
-+    @app.post("/api/v1/reservations/{reservation_id}/release", status_code=201)
-+    def release_reservation(reservation_id: str, payload: ActorRequest):
-+        try:
-+            record = bank.release(reservation_id, payload.actor, clock.now())
-+        except DomainError as error:
-+            _raise(error)
-+        return {"custody": record, "replayed": False}
++    @router.post("/api/v1/reservations/{reservation_id}/release", status_code=201)
++    def release_reservation(
++        reservation_id: str, payload: ActorBody | None = None
++    ):
++        actor = payload.actor if payload else "blood-bank-staff"
++        reservation, custody = store.release(reservation_id, actor, clock.now())
++        return {"reservation": reservation, "custody": custody, "replayed": False}
 +
-+    @app.get("/api/v1/custody")
-+    def list_custody(limit: int = Query(default=200, ge=1, le=500)):
-+        rows = bank.list_custody(limit)
++    @router.get("/api/v1/custody")
++    def list_custody():
++        rows = store.list_custody()
 +        return {"custody": rows, "total": len(rows)}
- 
-     dist = Path(__file__).resolve().parent.parent / "frontend" / "dist"
-     if dist.is_dir():
++
++    @router.get("/api/v1/compatibility")
++    def compatibility_preview(
++        unit_id: str = Query(...),
++        patient_abo: AboGroup = Query(...),
++        patient_rh: RhFactor = Query(...),
++        requires_irradiated: bool = Query(default=False),
++    ):
++        return store.preview(
++            unit_id, patient_abo, patient_rh, requires_irradiated, clock.now()
++        )
++
++    return router
++
++
++def _json(body: dict) -> str:
++    import json
++
++    return json.dumps(body)
 diff --git a/workspace/backend/store.py b/workspace/backend/store.py
 new file mode 100644
-index 0000000..e14e174
+index 0000000..131b43b
 --- /dev/null
 +++ b/workspace/backend/store.py
-@@ -0,0 +1,278 @@
-+"""SQLite backed store for the reference implementation.
+@@ -0,0 +1,588 @@
++"""Reservation store with database enforced exclusive holds.
 +
-+The exclusive hold invariant lives in the database: a partial unique index
-+allows at most one RESERVED row per unit, and reservation writes run inside
-+BEGIN IMMEDIATE transactions so concurrent requests serialise on the write
-+lock instead of racing in application code. The same index shape is
-+declared for PostgreSQL in schema.sql.
++Two backends share one interface. Offline, an in memory SQLite database
++carries a partial unique index over active reservations and every state
++transition runs inside a BEGIN IMMEDIATE write transaction under a process
++lock, so ten concurrent requests for one bag produce exactly one hold.
++In the deployed stack the same transitions run against PostgreSQL through
++pg8000, where schema.sql declares the identical partial unique index and
++the reservation and custody rows persist across restarts. Unit status
++changes are reported through a callback so the catalog repository and the
++read cache stay in step with the workflow state.
 +"""
 +
 +from __future__ import annotations
@@ -330,12 +273,16 @@ index 0000000..e14e174
 +import sqlite3
 +import threading
 +import uuid
-+from datetime import datetime
++from datetime import datetime, timedelta, timezone
 +
-+from domain import HOLD_WINDOW, DomainError, check_reservable
-+from seed_bloodbank import WARDS, build_crossmatches, build_units
++from clock import isoformat, parse_iso
++from config import Settings
++from domain import blocking_reasons, enforce_reservable
++from errors import ApiError
 +
-+_SCHEMA = """
++HOLD_WINDOW = timedelta(hours=48)
++
++SQLITE_SCHEMA = """
 +CREATE TABLE units (
 +    id TEXT PRIMARY KEY,
 +    abo TEXT NOT NULL,
@@ -343,9 +290,7 @@ index 0000000..e14e174
 +    component TEXT NOT NULL,
 +    irradiated INTEGER NOT NULL,
 +    expires_at TEXT NOT NULL,
-+    status TEXT NOT NULL,
-+    shelf TEXT NOT NULL,
-+    volume_ml INTEGER NOT NULL
++    status TEXT NOT NULL
 +);
 +CREATE TABLE reservations (
 +    id TEXT PRIMARY KEY,
@@ -362,7 +307,8 @@ index 0000000..e14e174
 +CREATE UNIQUE INDEX one_active_hold_per_unit
 +    ON reservations (unit_id) WHERE status = 'RESERVED';
 +CREATE TABLE custody_ledger (
-+    id TEXT PRIMARY KEY,
++    seq INTEGER PRIMARY KEY AUTOINCREMENT,
++    id TEXT NOT NULL UNIQUE,
 +    reservation_id TEXT NOT NULL,
 +    unit_id TEXT NOT NULL,
 +    action TEXT NOT NULL,
@@ -373,213 +319,189 @@ index 0000000..e14e174
 +"""
 +
 +
-+def _unit_row(row) -> dict:
-+    unit = dict(row)
-+    unit["irradiated"] = bool(unit["irradiated"])
-+    return unit
++def _new_id(prefix: str) -> str:
++    return prefix + "-" + uuid.uuid4().hex[:12]
 +
 +
-+def _reservation_row(row) -> dict:
-+    reservation = dict(row)
-+    reservation["requires_irradiated"] = bool(reservation["requires_irradiated"])
-+    return reservation
++def _reservation_dict(row) -> dict:
++    return {
++        "id": row[0],
++        "unit_id": row[1],
++        "ward_id": row[2],
++        "patient_abo": row[3],
++        "patient_rh": row[4],
++        "requires_irradiated": bool(row[5]),
++        "requested_by": row[6],
++        "status": row[7],
++        "created_at": _iso(row[8]),
++        "hold_expires_at": _iso(row[9]),
++    }
 +
 +
-+class BloodBankStore:
-+    def __init__(self):
++def _custody_dict(row) -> dict:
++    return {
++        "id": row[0],
++        "reservation_id": row[1],
++        "unit_id": row[2],
++        "action": row[3],
++        "actor": row[4],
++        "idempotency_key": row[5],
++        "recorded_at": _iso(row[6]),
++    }
++
++
++def _iso(value) -> str:
++    if isinstance(value, datetime):
++        if value.tzinfo is None:
++            value = value.replace(tzinfo=timezone.utc)
++        return value.astimezone(timezone.utc).isoformat()
++    return value
++
++
++RESERVATION_COLUMNS = (
++    "id, unit_id, ward_id, patient_abo, patient_rh, requires_irradiated,"
++    " requested_by, status, created_at, hold_expires_at"
++)
++CUSTODY_COLUMNS = (
++    "id, reservation_id, unit_id, action, actor, idempotency_key, recorded_at"
++)
++
++
++class _Workflow:
++    """Shared transition rules; subclasses provide row level storage."""
++
++    def __init__(self, on_status_change):
++        self._on_status_change = on_status_change
++
++    def _notify(self, unit_id: str, status: str) -> None:
++        if self._on_status_change is not None:
++            self._on_status_change(unit_id, status)
++
++    def preview(self, unit_id, patient_abo, patient_rh, requires_irradiated, now):
++        unit = self._unit(unit_id)
++        if unit is None:
++            raise ApiError(404, "UNIT_NOT_FOUND", "Unknown blood unit " + unit_id)
++        reasons = blocking_reasons(
++            unit, patient_abo, patient_rh, requires_irradiated, now
++        )
++        return {
++            "unit_id": unit_id,
++            "patient_abo": patient_abo,
++            "patient_rh": patient_rh,
++            "compatible": not reasons,
++            "reasons": [reason["code"] for reason in reasons],
++        }
++
++
++class SqliteReservationStore(_Workflow):
++    """Offline store: SQLite partial unique index plus write transactions."""
++
++    def __init__(self, units: list[dict], on_status_change=None):
++        super().__init__(on_status_change)
 +        self._lock = threading.Lock()
 +        self._db = sqlite3.connect(":memory:", check_same_thread=False)
-+        self._db.row_factory = sqlite3.Row
-+        self._db.executescript(_SCHEMA)
-+        for unit in build_units():
-+            self._db.execute(
-+                "INSERT INTO units VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
++        self._db.executescript(SQLITE_SCHEMA)
++        self._db.executemany(
++            "INSERT INTO units VALUES (?, ?, ?, ?, ?, ?, ?)",
++            [
 +                (
 +                    unit["id"], unit["abo"], unit["rh"], unit["component"],
-+                    int(unit["irradiated"]), unit["expires_at"], unit["status"],
-+                    unit["shelf"], unit["volume_ml"],
-+                ),
-+            )
++                    1 if unit["irradiated"] else 0, unit["expires_at"],
++                    unit["status"],
++                )
++                for unit in units
++            ],
++        )
 +        self._db.commit()
-+        self.wards = WARDS
-+        self.crossmatches = build_crossmatches()
 +
-+    def list_units(self, abo=None, rh=None, component=None, status=None, limit=200):
-+        clauses, params = [], []
-+        for column, value in (("abo", abo), ("rh", rh), ("component", component), ("status", status)):
-+            if value:
-+                clauses.append(column + " = ?")
-+                params.append(value)
-+        where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
-+        with self._lock:
-+            total = self._db.execute("SELECT COUNT(*) FROM units" + where, params).fetchone()[0]
-+            rows = self._db.execute(
-+                "SELECT * FROM units" + where + " ORDER BY id LIMIT ?", params + [limit]
-+            ).fetchall()
-+        return [_unit_row(row) for row in rows], total
++    def _unit(self, unit_id: str) -> dict | None:
++        row = self._db.execute(
++            "SELECT id, abo, rh, component, irradiated, expires_at, status"
++            " FROM units WHERE id = ?",
++            (unit_id,),
++        ).fetchone()
++        if row is None:
++            return None
++        return {
++            "id": row[0], "abo": row[1], "rh": row[2], "component": row[3],
++            "irradiated": bool(row[4]), "expires_at": row[5], "status": row[6],
++        }
 +
-+    def get_unit(self, unit_id: str):
-+        with self._lock:
-+            row = self._db.execute("SELECT * FROM units WHERE id = ?", (unit_id,)).fetchone()
-+        return _unit_row(row) if row else None
++    def _reservation(self, reservation_id: str) -> dict | None:
++        row = self._db.execute(
++            "SELECT " + RESERVATION_COLUMNS + " FROM reservations WHERE id = ?",
++            (reservation_id,),
++        ).fetchone()
++        return _reservation_dict(row) if row else None
 +
-+    def reserve(self, payload: dict, now: datetime) -> dict:
++    def create_reservation(self, payload: dict, now: datetime) -> dict:
 +        with self._lock:
 +            self._db.execute("BEGIN IMMEDIATE")
 +            try:
-+                row = self._db.execute(
-+                    "SELECT * FROM units WHERE id = ?", (payload["unit_id"],)
-+                ).fetchone()
-+                if row is None:
-+                    raise DomainError(404, "UNIT_NOT_FOUND", "Unknown blood unit")
-+                unit = _unit_row(row)
-+                check_reservable(
++                unit = self._unit(payload["unit_id"])
++                if unit is None:
++                    raise ApiError(
++                        404, "UNIT_NOT_FOUND",
++                        "Unknown blood unit " + payload["unit_id"],
++                    )
++                enforce_reservable(
 +                    unit, payload["patient_abo"], payload["patient_rh"],
 +                    payload["requires_irradiated"], now,
 +                )
-+                if unit["status"] != "AVAILABLE":
-+                    raise DomainError(409, "UNIT_ALREADY_HELD", "Unit already has an active hold")
 +                reservation = {
-+                    "id": "R-" + uuid.uuid4().hex[:12],
-+                    "unit_id": unit["id"],
++                    "id": _new_id("RES"),
++                    "unit_id": payload["unit_id"],
 +                    "ward_id": payload["ward_id"],
 +                    "patient_abo": payload["patient_abo"],
 +                    "patient_rh": payload["patient_rh"],
 +                    "requires_irradiated": payload["requires_irradiated"],
 +                    "requested_by": payload["requested_by"],
 +                    "status": "RESERVED",
-+                    "created_at": now.isoformat(),
-+                    "hold_expires_at": (now + HOLD_WINDOW).isoformat(),
++                    "created_at": isoformat(now),
++                    "hold_expires_at": isoformat(now + HOLD_WINDOW),
 +                }
 +                try:
 +                    self._db.execute(
-+                        "INSERT INTO reservations VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
++                        "INSERT INTO reservations VALUES"
++                        " (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
 +                        (
-+                            reservation["id"], reservation["unit_id"], reservation["ward_id"],
-+                            reservation["patient_abo"], reservation["patient_rh"],
-+                            int(reservation["requires_irradiated"]), reservation["requested_by"],
-+                            reservation["status"], reservation["created_at"],
++                            reservation["id"], reservation["unit_id"],
++                            reservation["ward_id"], reservation["patient_abo"],
++                            reservation["patient_rh"],
++                            1 if reservation["requires_irradiated"] else 0,
++                            reservation["requested_by"], reservation["status"],
++                            reservation["created_at"],
 +                            reservation["hold_expires_at"],
 +                        ),
 +                    )
 +                except sqlite3.IntegrityError:
-+                    raise DomainError(409, "UNIT_ALREADY_HELD", "Unit already has an active hold")
-+                self._db.execute("UPDATE units SET status = 'RESERVED' WHERE id = ?", (unit["id"],))
++                    raise ApiError(
++                        409, "UNIT_ALREADY_HELD",
++                        "Unit " + payload["unit_id"] + " already has an active hold",
++                    )
++                self._db.execute(
++                    "UPDATE units SET status = 'RESERVED' WHERE id = ?",
++                    (payload["unit_id"],),
++                )
 +                self._db.commit()
-+                return reservation
 +            except Exception:
 +                self._db.rollback()
 +                raise
++        self._notify(payload["unit_id"], "RESERVED")
++        return reservation
 +
-+    def get_reservation(self, reservation_id: str):
++    def get_reservation(self, reservation_id: str) -> dict:
 +        with self._lock:
-+            row = self._db.execute(
-+                "SELECT * FROM reservations WHERE id = ?", (reservation_id,)
-+            ).fetchone()
-+        return _reservation_row(row) if row else None
++            reservation = self._reservation(reservation_id)
++        if reservation is None:
++            raise ApiError(
++                404, "RESERVATION_NOT_FOUND",
++                "Unknown reservation " + reservation_id,
++            )
++        return reservation
 +
-+    def issue(self, reservation_id: str, actor: str, idempotency_key: str, now: datetime):
-+        with self._lock:
-+            self._db.execute("BEGIN IMMEDIATE")
-+            try:
-+                replay = self._db.execute(
-+                    "SELECT * FROM custody_ledger WHERE idempotency_key = ?", (idempotency_key,)
-+                ).fetchone()
-+                if replay is not None:
-+                    self._db.commit()
-+                    return dict(replay), True
-+                row = self._db.execute(
-+                    "SELECT * FROM reservations WHERE id = ?", (reservation_id,)
-+                ).fetchone()
-+                if row is None:
-+                    raise DomainError(404, "RESERVATION_NOT_FOUND", "Unknown reservation")
-+                reservation = _reservation_row(row)
-+                if reservation["status"] != "RESERVED":
-+                    raise DomainError(409, "RESERVATION_NOT_ACTIVE", "Reservation is not an active hold")
-+                if datetime.fromisoformat(reservation["hold_expires_at"]) <= now:
-+                    raise DomainError(410, "HOLD_EXPIRED", "The 48 hour hold window has closed")
-+                unit = _unit_row(
-+                    self._db.execute("SELECT * FROM units WHERE id = ?", (reservation["unit_id"],)).fetchone()
-+                )
-+                if datetime.fromisoformat(unit["expires_at"]) <= now:
-+                    raise DomainError(403, "UNIT_EXPIRED", "Blood unit has expired and must not be issued")
-+                record = {
-+                    "id": "C-" + uuid.uuid4().hex[:12],
-+                    "reservation_id": reservation_id,
-+                    "unit_id": reservation["unit_id"],
-+                    "action": "ISSUED",
-+                    "actor": actor,
-+                    "idempotency_key": idempotency_key,
-+                    "recorded_at": now.isoformat(),
-+                }
-+                self._db.execute(
-+                    "INSERT INTO custody_ledger VALUES (?, ?, ?, ?, ?, ?, ?)",
-+                    (
-+                        record["id"], record["reservation_id"], record["unit_id"],
-+                        record["action"], record["actor"], record["idempotency_key"],
-+                        record["recorded_at"],
-+                    ),
-+                )
-+                self._db.execute(
-+                    "UPDATE reservations SET status = 'ISSUED' WHERE id = ?", (reservation_id,)
-+                )
-+                self._db.execute(
-+                    "UPDATE units SET status = 'ISSUED' WHERE id = ?", (reservation["unit_id"],)
-+                )
-+                self._db.commit()
-+                return record, False
-+            except Exception:
-+                self._db.rollback()
-+                raise
-+
-+    def release(self, reservation_id: str, actor: str, now: datetime) -> dict:
-+        with self._lock:
-+            self._db.execute("BEGIN IMMEDIATE")
-+            try:
-+                row = self._db.execute(
-+                    "SELECT * FROM reservations WHERE id = ?", (reservation_id,)
-+                ).fetchone()
-+                if row is None:
-+                    raise DomainError(404, "RESERVATION_NOT_FOUND", "Unknown reservation")
-+                reservation = _reservation_row(row)
-+                if reservation["status"] != "RESERVED":
-+                    raise DomainError(409, "RESERVATION_NOT_ACTIVE", "Reservation is not an active hold")
-+                record = {
-+                    "id": "C-" + uuid.uuid4().hex[:12],
-+                    "reservation_id": reservation_id,
-+                    "unit_id": reservation["unit_id"],
-+                    "action": "RELEASED",
-+                    "actor": actor,
-+                    "idempotency_key": None,
-+                    "recorded_at": now.isoformat(),
-+                }
-+                self._db.execute(
-+                    "INSERT INTO custody_ledger VALUES (?, ?, ?, ?, ?, ?, ?)",
-+                    (
-+                        record["id"], record["reservation_id"], record["unit_id"],
-+                        record["action"], record["actor"], None, record["recorded_at"],
-+                    ),
-+                )
-+                self._db.execute(
-+                    "UPDATE reservations SET status = 'RELEASED' WHERE id = ?", (reservation_id,)
-+                )
-+                self._db.execute(
-+                    "UPDATE units SET status = 'AVAILABLE' WHERE id = ?", (reservation["unit_id"],)
-+                )
-+                self._db.commit()
-+                return record
-+            except Exception:
-+                self._db.rollback()
-+                raise
-+
-+    def list_custody(self, limit=200):
-+        with self._lock:
-+            rows = self._db.execute(
-+                "SELECT * FROM custody_ledger ORDER BY rowid LIMIT ?", (limit,)
-+            ).fetchall()
-+        return [dict(row) for row in rows]
-+
-+    def list_reservations(self, status=None, unit_id=None, limit=200):
++    def list_reservations(self, status=None, unit_id=None) -> list[dict]:
++        query = "SELECT " + RESERVATION_COLUMNS + " FROM reservations"
 +        clauses, params = [], []
 +        if status:
 +            clauses.append("status = ?")
@@ -587,253 +509,465 @@ index 0000000..e14e174
 +        if unit_id:
 +            clauses.append("unit_id = ?")
 +            params.append(unit_id)
-+        where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
++        if clauses:
++            query += " WHERE " + " AND ".join(clauses)
++        query += " ORDER BY created_at, id"
++        with self._lock:
++            rows = self._db.execute(query, params).fetchall()
++        return [_reservation_dict(row) for row in rows]
++
++    def _custody_by_key(self, key: str) -> dict | None:
++        row = self._db.execute(
++            "SELECT " + CUSTODY_COLUMNS
++            + " FROM custody_ledger WHERE idempotency_key = ?",
++            (key,),
++        ).fetchone()
++        return _custody_dict(row) if row else None
++
++    def _append_custody(self, reservation, action, actor, key, now) -> dict:
++        custody = {
++            "id": _new_id("CUS"),
++            "reservation_id": reservation["id"],
++            "unit_id": reservation["unit_id"],
++            "action": action,
++            "actor": actor,
++            "idempotency_key": key,
++            "recorded_at": isoformat(now),
++        }
++        self._db.execute(
++            "INSERT INTO custody_ledger"
++            " (id, reservation_id, unit_id, action, actor, idempotency_key,"
++            " recorded_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
++            (
++                custody["id"], custody["reservation_id"], custody["unit_id"],
++                action, actor, key, custody["recorded_at"],
++            ),
++        )
++        return custody
++
++    def issue(self, reservation_id, actor, idempotency_key, now):
++        with self._lock:
++            self._db.execute("BEGIN IMMEDIATE")
++            try:
++                replay = self._custody_by_key(idempotency_key)
++                if replay is not None:
++                    reservation = self._reservation(replay["reservation_id"])
++                    self._db.commit()
++                    return reservation, replay, True
++                reservation = self._reservation(reservation_id)
++                if reservation is None:
++                    raise ApiError(
++                        404, "RESERVATION_NOT_FOUND",
++                        "Unknown reservation " + reservation_id,
++                    )
++                if reservation["status"] != "RESERVED":
++                    raise ApiError(
++                        409, "RESERVATION_NOT_ACTIVE",
++                        "Reservation " + reservation_id + " is "
++                        + reservation["status"].lower(),
++                    )
++                if parse_iso(reservation["hold_expires_at"]) <= now:
++                    raise ApiError(
++                        410, "HOLD_EXPIRED",
++                        "The 48 hour hold window has closed",
++                    )
++                custody = self._append_custody(
++                    reservation, "ISSUED", actor, idempotency_key, now
++                )
++                self._db.execute(
++                    "UPDATE reservations SET status = 'ISSUED' WHERE id = ?",
++                    (reservation_id,),
++                )
++                self._db.execute(
++                    "UPDATE units SET status = 'ISSUED' WHERE id = ?",
++                    (reservation["unit_id"],),
++                )
++                self._db.commit()
++            except Exception:
++                self._db.rollback()
++                raise
++        reservation = self.get_reservation(reservation_id)
++        self._notify(reservation["unit_id"], "ISSUED")
++        return reservation, custody, False
++
++    def release(self, reservation_id, actor, now):
++        with self._lock:
++            self._db.execute("BEGIN IMMEDIATE")
++            try:
++                reservation = self._reservation(reservation_id)
++                if reservation is None:
++                    raise ApiError(
++                        404, "RESERVATION_NOT_FOUND",
++                        "Unknown reservation " + reservation_id,
++                    )
++                if reservation["status"] != "RESERVED":
++                    raise ApiError(
++                        409, "RESERVATION_NOT_ACTIVE",
++                        "Reservation " + reservation_id + " is "
++                        + reservation["status"].lower(),
++                    )
++                custody = self._append_custody(
++                    reservation, "RELEASED", actor, None, now
++                )
++                self._db.execute(
++                    "UPDATE reservations SET status = 'RELEASED' WHERE id = ?",
++                    (reservation_id,),
++                )
++                self._db.execute(
++                    "UPDATE units SET status = 'AVAILABLE' WHERE id = ?",
++                    (reservation["unit_id"],),
++                )
++                self._db.commit()
++            except Exception:
++                self._db.rollback()
++                raise
++        reservation = self.get_reservation(reservation_id)
++        self._notify(reservation["unit_id"], "AVAILABLE")
++        return reservation, custody
++
++    def list_custody(self) -> list[dict]:
 +        with self._lock:
 +            rows = self._db.execute(
-+                "SELECT * FROM reservations" + where + " ORDER BY rowid LIMIT ?",
-+                params + [limit],
++                "SELECT " + CUSTODY_COLUMNS + " FROM custody_ledger ORDER BY seq"
 +            ).fetchall()
-+        return [_reservation_row(row) for row in rows]
++        return [_custody_dict(row) for row in rows]
++
++
++class PostgresReservationStore(_Workflow):
++    """Deployed store: workflow rows persist in PostgreSQL via pg8000."""
++
++    def __init__(self, database_url: str, on_status_change=None):
++        super().__init__(on_status_change)
++        self._url = database_url
++        self._lock = threading.Lock()
++
++    def _connect(self):
++        import db
++
++        return db.connect(self._url)
++
++    def _unit(self, unit_id: str) -> dict | None:
++        import db
++
++        return db.fetch_unit(self._url, unit_id)
++
++    def create_reservation(self, payload: dict, now: datetime) -> dict:
++        with self._lock:
++            unit = self._unit(payload["unit_id"])
++            if unit is None:
++                raise ApiError(
++                    404, "UNIT_NOT_FOUND",
++                    "Unknown blood unit " + payload["unit_id"],
++                )
++            enforce_reservable(
++                unit, payload["patient_abo"], payload["patient_rh"],
++                payload["requires_irradiated"], now,
++            )
++            reservation = {
++                "id": _new_id("RES"),
++                "unit_id": payload["unit_id"],
++                "ward_id": payload["ward_id"],
++                "patient_abo": payload["patient_abo"],
++                "patient_rh": payload["patient_rh"],
++                "requires_irradiated": payload["requires_irradiated"],
++                "requested_by": payload["requested_by"],
++                "status": "RESERVED",
++                "created_at": isoformat(now),
++                "hold_expires_at": isoformat(now + HOLD_WINDOW),
++            }
++            try:
++                with self._connect() as connection:
++                    cursor = connection.cursor()
++                    cursor.execute(
++                        "INSERT INTO reservations (" + RESERVATION_COLUMNS + ")"
++                        " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
++                        (
++                            reservation["id"], reservation["unit_id"],
++                            reservation["ward_id"], reservation["patient_abo"],
++                            reservation["patient_rh"],
++                            reservation["requires_irradiated"],
++                            reservation["requested_by"], reservation["status"],
++                            now, now + HOLD_WINDOW,
++                        ),
++                    )
++                    cursor.execute(
++                        "UPDATE blood_units SET status = 'RESERVED'"
++                        " WHERE id = %s",
++                        (payload["unit_id"],),
++                    )
++            except ApiError:
++                raise
++            except Exception as exc:
++                if "one_active_hold_per_unit" in str(exc) or "23505" in str(exc):
++                    raise ApiError(
++                        409, "UNIT_ALREADY_HELD",
++                        "Unit " + payload["unit_id"] + " already has an active hold",
++                    )
++                raise
++        self._notify(payload["unit_id"], "RESERVED")
++        return reservation
++
++    def get_reservation(self, reservation_id: str) -> dict:
++        with self._connect() as connection:
++            cursor = connection.cursor()
++            cursor.execute(
++                "SELECT " + RESERVATION_COLUMNS
++                + " FROM reservations WHERE id = %s",
++                (reservation_id,),
++            )
++            row = cursor.fetchone()
++        if row is None:
++            raise ApiError(
++                404, "RESERVATION_NOT_FOUND",
++                "Unknown reservation " + reservation_id,
++            )
++        return _reservation_dict(row)
++
++    def list_reservations(self, status=None, unit_id=None) -> list[dict]:
++        query = "SELECT " + RESERVATION_COLUMNS + " FROM reservations"
++        clauses, params = [], []
++        if status:
++            clauses.append("status = %s")
++            params.append(status)
++        if unit_id:
++            clauses.append("unit_id = %s")
++            params.append(unit_id)
++        if clauses:
++            query += " WHERE " + " AND ".join(clauses)
++        query += " ORDER BY created_at, id"
++        with self._connect() as connection:
++            cursor = connection.cursor()
++            cursor.execute(query, tuple(params))
++            return [_reservation_dict(row) for row in cursor.fetchall()]
++
++    def _transition(self, reservation_id, actor, key, now, action):
++        with self._lock:
++            with self._connect() as connection:
++                cursor = connection.cursor()
++                if key is not None:
++                    cursor.execute(
++                        "SELECT " + CUSTODY_COLUMNS
++                        + " FROM custody_ledger WHERE idempotency_key = %s",
++                        (key,),
++                    )
++                    row = cursor.fetchone()
++                    if row is not None:
++                        return _custody_dict(row), True
++                cursor.execute(
++                    "SELECT " + RESERVATION_COLUMNS
++                    + " FROM reservations WHERE id = %s FOR UPDATE",
++                    (reservation_id,),
++                )
++                row = cursor.fetchone()
++                if row is None:
++                    raise ApiError(
++                        404, "RESERVATION_NOT_FOUND",
++                        "Unknown reservation " + reservation_id,
++                    )
++                reservation = _reservation_dict(row)
++                if reservation["status"] != "RESERVED":
++                    raise ApiError(
++                        409, "RESERVATION_NOT_ACTIVE",
++                        "Reservation " + reservation_id + " is "
++                        + reservation["status"].lower(),
++                    )
++                if action == "ISSUED" and parse_iso(
++                    reservation["hold_expires_at"]
++                ) <= now:
++                    raise ApiError(
++                        410, "HOLD_EXPIRED",
++                        "The 48 hour hold window has closed",
++                    )
++                custody = {
++                    "id": _new_id("CUS"),
++                    "reservation_id": reservation_id,
++                    "unit_id": reservation["unit_id"],
++                    "action": action,
++                    "actor": actor,
++                    "idempotency_key": key,
++                    "recorded_at": isoformat(now),
++                }
++                cursor.execute(
++                    "INSERT INTO custody_ledger (" + CUSTODY_COLUMNS + ")"
++                    " VALUES (%s, %s, %s, %s, %s, %s, %s)",
++                    (
++                        custody["id"], reservation_id, reservation["unit_id"],
++                        action, actor, key, now,
++                    ),
++                )
++                next_status = "ISSUED" if action == "ISSUED" else "RELEASED"
++                unit_status = "ISSUED" if action == "ISSUED" else "AVAILABLE"
++                cursor.execute(
++                    "UPDATE reservations SET status = %s WHERE id = %s",
++                    (next_status, reservation_id),
++                )
++                cursor.execute(
++                    "UPDATE blood_units SET status = %s WHERE id = %s",
++                    (unit_status, reservation["unit_id"]),
++                )
++            reservation = self.get_reservation(reservation_id)
++            self._notify(
++                reservation["unit_id"],
++                "ISSUED" if action == "ISSUED" else "AVAILABLE",
++            )
++            return custody, False, reservation
++
++    def issue(self, reservation_id, actor, idempotency_key, now):
++        outcome = self._transition(
++            reservation_id, actor, idempotency_key, now, "ISSUED"
++        )
++        if outcome[1]:
++            custody = outcome[0]
++            return self.get_reservation(custody["reservation_id"]), custody, True
++        custody, _, reservation = outcome
++        return reservation, custody, False
++
++    def release(self, reservation_id, actor, now):
++        custody, _, reservation = self._transition(
++            reservation_id, actor, None, now, "RELEASED"
++        )
++        return reservation, custody
++
++    def list_custody(self) -> list[dict]:
++        with self._connect() as connection:
++            cursor = connection.cursor()
++            cursor.execute(
++                "SELECT " + CUSTODY_COLUMNS
++                + " FROM custody_ledger ORDER BY seq"
++            )
++            return [_custody_dict(row) for row in cursor.fetchall()]
++
++
++def make_reservation_store(settings: Settings, units: list[dict], on_status_change):
++    """Select the store backend that matches the catalog deployment."""
++    if settings.database_url:
++        return PostgresReservationStore(settings.database_url, on_status_change)
++    return SqliteReservationStore(units, on_status_change)
 diff --git a/workspace/frontend/src/App.tsx b/workspace/frontend/src/App.tsx
-index 6c65e68..1dec5e6 100644
+index a884042..b5b693b 100644
 --- a/workspace/frontend/src/App.tsx
 +++ b/workspace/frontend/src/App.tsx
-@@ -1,19 +1,31 @@
--import { useEffect, useMemo, useState } from "react";
--import { fetchUnits, type BloodUnit } from "./api";
+@@ -1,5 +1,8 @@
+-import { useMemo, useState } from "react";
 +import { useCallback, useEffect, useMemo, useState } from "react";
-+import { fetchCustody, fetchUnits, type BloodUnit, type CustodyRecord } from "./api";
+ import FilterBar from "./FilterBar";
 +import TransfusionDrawer from "./TransfusionDrawer";
++import { fetchCustody, type CustodyRecord } from "./api";
++import type { DrawerAlert } from "./useReservation";
+ import StatsPanel from "./StatsPanel";
  import UnitCatalog from "./UnitCatalog";
- 
- export default function App() {
-   const [units, setUnits] = useState<BloodUnit[]>([]);
-+  const [custody, setCustody] = useState<CustodyRecord[]>([]);
+ import UnitDetail from "./UnitDetail";
+@@ -14,6 +17,19 @@ export default function App() {
    const [selected, setSelected] = useState<BloodUnit | null>(null);
-   const [groupFilter, setGroupFilter] = useState("ALL");
--  const [loadError, setLoadError] = useState("");
-+  const [notice, setNotice] = useState<{ message: string; ok: boolean } | null>(null);
- 
--  useEffect(() => {
-+  const refresh = useCallback(() => {
-     fetchUnits()
--      .then(setUnits)
--      .catch((error: Error) => setLoadError(error.message));
-+      .then((rows) => {
-+        setUnits(rows);
-+        setSelected((current) =>
-+          current ? rows.find((row) => row.id === current.id) ?? current : current,
-+        );
-+      })
-+      .catch((error: Error) => setNotice({ message: error.message, ok: false }));
-+    fetchCustody()
-+      .then(setCustody)
-+      .catch(() => setCustody([]));
-   }, []);
- 
-+  useEffect(refresh, [refresh]);
+   const catalog = useCatalog(filters);
+   const history = useUnitHistory(selected?.id ?? null);
++  const [alert, setAlert] = useState<DrawerAlert | null>(null);
++  const [custody, setCustody] = useState<CustodyRecord[]>([]);
 +
-   const visible = useMemo(
-     () =>
-       groupFilter === "ALL"
-@@ -22,12 +34,17 @@ export default function App() {
-     [units, groupFilter],
-   );
- 
-+  const available = units.filter((unit) => unit.status === "AVAILABLE").length;
++  const loadCustody = useCallback(() => {
++    fetchCustody().then(setCustody).catch(() => setCustody([]));
++  }, []);
 +
-   return (
-     <main className="shell">
-       <header className="masthead">
-         <div>
-           <h1>Blood Bank Workbench</h1>
--          <p>Synthetic inventory for transfusion workflow evaluation.</p>
-+          <p>
-+            {available} of {units.length} synthetic units available. Reserve, issue, and release
-+            with a custody trail.
-+          </p>
-         </div>
-         <label className="filter">
-           Blood group
-@@ -45,24 +62,38 @@ export default function App() {
-           </select>
-         </label>
-       </header>
--      {loadError ? (
--        <div role="alert" className="alert alert-error">
--          {loadError}
-+      {notice ? (
-+        <div role="alert" className={notice.ok ? "alert alert-ok" : "alert alert-error"}>
-+          {notice.message}
++  useEffect(loadCustody, [loadCustody]);
++
++  const handleChanged = useCallback(() => {
++    catalog.refresh();
++    loadCustody();
++  }, [catalog, loadCustody]);
+ 
+   const selectedFresh = useMemo(() => {
+     if (!selected) {
+@@ -38,6 +54,11 @@ export default function App() {
+           {catalog.error}
          </div>
        ) : null}
-       <section className="panel">
-         <UnitCatalog units={visible} selectedId={selected?.id ?? null} onSelect={setSelected} />
++      {alert ? (
++        <div role="alert" className={"alert alert-" + alert.kind}>
++          {alert.message}
++        </div>
++      ) : null}
+       <StatsPanel summary={catalog.summary} />
+       <FilterBar
+         filters={filters}
+@@ -57,7 +78,15 @@ export default function App() {
+         )}
        </section>
-       {selected ? (
--        <aside className="panel detail" aria-label="Selected unit detail">
--          <h2>{selected.id}</h2>
--          <p>
--            {selected.abo}
--            {selected.rh} {selected.component}, {selected.volume_ml} ml, shelf {selected.shelf},
--            expires {selected.expires_at.slice(0, 10)}.
--          </p>
--        </aside>
--      ) : null}
-+        <TransfusionDrawer
-+          unit={selected}
-+          onChanged={refresh}
-+          onNotice={(message, ok) => setNotice({ message, ok })}
-+        />
-+      ) : (
-+        <p>Select a unit row to open the reservation drawer.</p>
-+      )}
+       {selectedFresh ? (
+-        <UnitDetail unit={selectedFresh} history={history} wards={catalog.wards} />
++        <>
++          <UnitDetail unit={selectedFresh} history={history} wards={catalog.wards} />
++          <TransfusionDrawer
++            unit={selectedFresh}
++            wards={catalog.wards}
++            onChanged={handleChanged}
++            onAlert={setAlert}
++          />
++        </>
+       ) : (
+         <section className="panel">
+           <p className="empty-note">
+@@ -65,6 +94,22 @@ export default function App() {
+           </p>
+         </section>
+       )}
 +      <section className="panel" aria-label="Chain of custody ledger">
 +        <h2>Chain of custody</h2>
 +        {custody.length === 0 ? (
-+          <p>No issue or release records yet.</p>
++          <p className="empty-note">No custody movements recorded yet.</p>
 +        ) : (
-+          <ul className="custody">
++          <ol className="custody">
 +            {custody.map((record) => (
 +              <li key={record.id}>
-+                {record.recorded_at.slice(0, 16).replace("T", " ")} UTC, {record.action}{" "}
-+                {record.unit_id} by {record.actor} ({record.id})
++                {record.action} {record.unit_id} by {record.actor} at{" "}
++                {record.recorded_at.slice(0, 16)} (reservation{" "}
++                {record.reservation_id})
 +              </li>
 +            ))}
-+          </ul>
++          </ol>
 +        )}
 +      </section>
+       <WardDirectory wards={catalog.wards} />
      </main>
    );
- }
 diff --git a/workspace/frontend/src/TransfusionDrawer.tsx b/workspace/frontend/src/TransfusionDrawer.tsx
 new file mode 100644
-index 0000000..ec3addd
+index 0000000..f9d70ba
 --- /dev/null
 +++ b/workspace/frontend/src/TransfusionDrawer.tsx
-@@ -0,0 +1,177 @@
-+import { useEffect, useState } from "react";
-+import {
-+  createReservation,
-+  fetchCompatibility,
-+  issueReservation,
-+  releaseReservation,
-+  type BloodUnit,
-+  type Reservation,
-+} from "./api";
+@@ -0,0 +1,106 @@
++import { componentLabel, groupLabel } from "./format";
++import { BLOOD_GROUPS, type BloodUnit, type Ward } from "./types";
++import { useReservation, type DrawerAlert } from "./useReservation";
 +
 +interface Props {
 +  unit: BloodUnit;
++  wards: Ward[];
 +  onChanged: () => void;
-+  onNotice: (message: string, ok: boolean) => void;
++  onAlert: (alert: DrawerAlert) => void;
 +}
 +
-+const GROUPS = ["O-", "O+", "A-", "A+", "B-", "B+", "AB-", "AB+"];
-+
-+export default function TransfusionDrawer({ unit, onChanged, onNotice }: Props) {
-+  const [patientGroup, setPatientGroup] = useState("O-");
-+  const [wardId, setWardId] = useState("W-01");
-+  const [requestedBy, setRequestedBy] = useState("ward-nurse-1");
-+  const [requiresIrradiated, setRequiresIrradiated] = useState(false);
-+  const [reservation, setReservation] = useState<Reservation | null>(null);
-+  const [busy, setBusy] = useState(false);
-+  const [preview, setPreview] = useState("");
-+
-+  useEffect(() => {
-+    let cancelled = false;
-+    fetchCompatibility(
-+      unit.id,
-+      patientGroup.slice(0, -1),
-+      patientGroup.slice(-1),
-+      requiresIrradiated,
-+    )
-+      .then((report) => {
-+        if (cancelled) return;
-+        setPreview(
-+          report.compatible
-+            ? "Compatibility preview: this unit fits the selected patient group."
-+            : "Compatibility preview: blocked by " + report.reasons.join(", ") + ".",
-+        );
-+      })
-+      .catch(() => {
-+        if (!cancelled) setPreview("");
-+      });
-+    return () => {
-+      cancelled = true;
-+    };
-+  }, [unit.id, patientGroup, requiresIrradiated]);
-+
-+  async function run(action: () => Promise<string>) {
-+    setBusy(true);
-+    try {
-+      const message = await action();
-+      onNotice(message, true);
-+      onChanged();
-+    } catch (error) {
-+      onNotice(error instanceof Error ? error.message : "Request failed", false);
-+    } finally {
-+      setBusy(false);
-+    }
-+  }
-+
-+  function reserve() {
-+    const abo = patientGroup.slice(0, -1);
-+    const rh = patientGroup.slice(-1);
-+    return run(async () => {
-+      const created = await createReservation({
-+        unit_id: unit.id,
-+        ward_id: wardId,
-+        patient_abo: abo,
-+        patient_rh: rh,
-+        requires_irradiated: requiresIrradiated,
-+        requested_by: requestedBy,
-+      });
-+      setReservation(created);
-+      return (
-+        "Reserved " + unit.id + " for ward " + wardId +
-+        ". Hold expires " + created.hold_expires_at.slice(0, 16).replace("T", " ") + " UTC."
-+      );
-+    });
-+  }
-+
-+  function issue() {
-+    if (!reservation) return;
-+    const key = "issue-" + reservation.id;
-+    return run(async () => {
-+      const result = await issueReservation(reservation.id, requestedBy, key);
-+      setReservation({ ...reservation, status: "ISSUED" });
-+      return result.replayed
-+        ? "Issue already recorded as custody " + result.custody.id + "."
-+        : "Issued " + unit.id + ". Custody record " + result.custody.id + ".";
-+    });
-+  }
-+
-+  function release() {
-+    if (!reservation) return;
-+    return run(async () => {
-+      const result = await releaseReservation(reservation.id, requestedBy);
-+      setReservation({ ...reservation, status: "RELEASED" });
-+      return "Released " + unit.id + " back to stock. Custody record " + result.custody.id + ".";
-+    });
-+  }
-+
-+  const active = reservation !== null && reservation.status === "RESERVED";
-+
++export default function TransfusionDrawer({
++  unit,
++  wards,
++  onChanged,
++  onAlert,
++}: Props) {
++  const drawer = useReservation(unit, onChanged, onAlert);
++  const active = drawer.reservation?.status === "RESERVED";
 +  return (
-+    <section className="panel drawer" aria-label="Transfusion reservation drawer">
++    <aside className="panel drawer" aria-label="Reservation drawer">
 +      <h2>
-+        Reserve {unit.id} ({unit.abo}
-+        {unit.rh} {unit.component})
++        Reserve {unit.id} ({groupLabel(unit)} {componentLabel(unit.component)})
 +      </h2>
 +      <div className="row">
 +        <label>
-+          Patient group
++          Patient blood group
 +          <select
 +            aria-label="Patient blood group"
-+            value={patientGroup}
-+            onChange={(event) => setPatientGroup(event.target.value)}
++            value={drawer.patientGroup}
++            onChange={(event) => drawer.setPatientGroup(event.target.value)}
 +          >
-+            {GROUPS.map((group) => (
++            {BLOOD_GROUPS.map((group) => (
 +              <option key={group} value={group}>
 +                {group}
 +              </option>
@@ -842,63 +976,80 @@ index 0000000..ec3addd
 +        </label>
 +        <label>
 +          Ward
-+          <input
-+            aria-label="Ward id"
-+            value={wardId}
-+            onChange={(event) => setWardId(event.target.value)}
-+          />
++          <select
++            aria-label="Ward"
++            value={drawer.wardId}
++            onChange={(event) => drawer.setWardId(event.target.value)}
++          >
++            {wards.map((ward) => (
++              <option key={ward.id} value={ward.id}>
++                {ward.id} {ward.name}
++              </option>
++            ))}
++          </select>
 +        </label>
 +        <label>
 +          Requested by
 +          <input
 +            aria-label="Requested by"
-+            value={requestedBy}
-+            onChange={(event) => setRequestedBy(event.target.value)}
++            value={drawer.requestedBy}
++            onChange={(event) => drawer.setRequestedBy(event.target.value)}
 +          />
 +        </label>
-+        <label>
++        <label className="checkbox-filter">
 +          <input
 +            type="checkbox"
-+            aria-label="Requires irradiated unit"
-+            checked={requiresIrradiated}
-+            onChange={(event) => setRequiresIrradiated(event.target.checked)}
++            checked={drawer.requiresIrradiated}
++            onChange={(event) => drawer.setRequiresIrradiated(event.target.checked)}
 +          />
 +          Requires irradiated
 +        </label>
 +      </div>
++      {drawer.preview ? (
++        <p className={drawer.preview.compatible ? "preview-ok" : "preview-blocked"}>
++          {drawer.preview.compatible
++            ? "Compatible with patient group " + drawer.patientGroup
++            : "Blocked: " + drawer.preview.reasons.join(", ")}
++        </p>
++      ) : null}
++      {drawer.reservation ? (
++        <p className="reservation-state">
++          Reservation {drawer.reservation.id} is {drawer.reservation.status},
++          hold expires {drawer.reservation.hold_expires_at.slice(0, 16)}
++        </p>
++      ) : null}
 +      <div className="row">
-+        <button className="primary" disabled={busy || active} onClick={reserve}>
++        <button
++          type="button"
++          className="primary"
++          disabled={drawer.busy || active}
++          onClick={drawer.reserve}
++        >
 +          Reserve unit
 +        </button>
-+        <button disabled={busy || !active} onClick={issue}>
++        <button type="button" disabled={drawer.busy || !active} onClick={drawer.issue}>
 +          Issue unit
 +        </button>
-+        <button disabled={busy || !active} onClick={release}>
++        <button
++          type="button"
++          disabled={drawer.busy || !active}
++          onClick={drawer.release}
++        >
 +          Release hold
 +        </button>
 +      </div>
-+      {preview ? <p aria-label="Compatibility preview">{preview}</p> : null}
-+      {reservation ? (
-+        <p>
-+          Reservation {reservation.id} is {reservation.status}. Hold window ends{" "}
-+          {reservation.hold_expires_at.slice(0, 16).replace("T", " ")} UTC.
-+        </p>
-+      ) : (
-+        <p>Compatibility, expiry, and irradiation checks run on the server at reserve time.</p>
-+      )}
-+    </section>
++    </aside>
 +  );
 +}
 diff --git a/workspace/frontend/src/api.ts b/workspace/frontend/src/api.ts
-index 7329bac..8cbf0a2 100644
+index c85bd5c..7de1f07 100644
 --- a/workspace/frontend/src/api.ts
 +++ b/workspace/frontend/src/api.ts
-@@ -10,11 +10,120 @@ export interface BloodUnit {
-   volume_ml: number;
+@@ -100,3 +100,111 @@ export async function fetchUnitCrossmatches(
+   );
+   return body.crossmatches;
  }
- 
--export async function fetchUnits(): Promise<BloodUnit[]> {
--  const response = await fetch("/api/v1/units");
++
 +export interface Reservation {
 +  id: string;
 +  unit_id: string;
@@ -922,30 +1073,15 @@ index 7329bac..8cbf0a2 100644
 +  recorded_at: string;
 +}
 +
-+async function readJson(response: Response) {
-+  const body = await response.json().catch(() => ({}));
-   if (!response.ok) {
--    throw new Error("Catalog request failed with status " + response.status);
-+    const detail = body && body.detail ? body.detail : {};
-+    const message = detail.message || "Request failed with status " + response.status;
-+    const code = detail.code ? " (" + detail.code + ")" : "";
-+    throw new Error(message + code);
-   }
--  const body = await response.json();
-+  return body;
++export interface CompatibilityPreview {
++  unit_id: string;
++  patient_abo: string;
++  patient_rh: string;
++  compatible: boolean;
++  reasons: string[];
 +}
 +
-+export async function fetchUnits(): Promise<BloodUnit[]> {
-+  const body = await readJson(await fetch("/api/v1/units"));
-   return body.units as BloodUnit[];
- }
-+
-+export async function fetchCustody(): Promise<CustodyRecord[]> {
-+  const body = await readJson(await fetch("/api/v1/custody"));
-+  return body.custody as CustodyRecord[];
-+}
-+
-+export interface ReservationInput {
++export interface ReservationRequest {
 +  unit_id: string;
 +  ward_id: string;
 +  patient_abo: string;
@@ -954,67 +1090,282 @@ index 7329bac..8cbf0a2 100644
 +  requested_by: string;
 +}
 +
-+export async function createReservation(input: ReservationInput): Promise<Reservation> {
-+  const body = await readJson(
-+    await fetch("/api/v1/reservations", {
-+      method: "POST",
-+      headers: { "Content-Type": "application/json" },
-+      body: JSON.stringify(input),
-+    }),
-+  );
-+  return body as Reservation;
++async function postJson<T>(
++  path: string,
++  payload: unknown,
++  label: string,
++  headers: Record<string, string> = {},
++): Promise<T> {
++  const response = await fetch(path, {
++    method: "POST",
++    headers: { "Content-Type": "application/json", ...headers },
++    body: JSON.stringify(payload),
++  });
++  return readJson<T>(response, label);
++}
++
++export async function createReservation(
++  request: ReservationRequest,
++): Promise<Reservation> {
++  return postJson<Reservation>("/api/v1/reservations", request, "Reservation request");
 +}
 +
 +export async function issueReservation(
 +  reservationId: string,
 +  actor: string,
 +  idempotencyKey: string,
-+): Promise<{ custody: CustodyRecord; replayed: boolean }> {
-+  return readJson(
-+    await fetch("/api/v1/reservations/" + reservationId + "/issue", {
-+      method: "POST",
-+      headers: {
-+        "Content-Type": "application/json",
-+        "Idempotency-Key": idempotencyKey,
-+      },
-+      body: JSON.stringify({ actor }),
-+    }),
++): Promise<{ reservation: Reservation; custody: CustodyRecord; replayed: boolean }> {
++  return postJson(
++    "/api/v1/reservations/" + encodeURIComponent(reservationId) + "/issue",
++    { actor },
++    "Issue request",
++    { "Idempotency-Key": idempotencyKey },
 +  );
 +}
 +
 +export async function releaseReservation(
 +  reservationId: string,
 +  actor: string,
-+): Promise<{ custody: CustodyRecord; replayed: boolean }> {
-+  return readJson(
-+    await fetch("/api/v1/reservations/" + reservationId + "/release", {
-+      method: "POST",
-+      headers: { "Content-Type": "application/json" },
-+      body: JSON.stringify({ actor }),
-+    }),
++): Promise<{ reservation: Reservation; custody: CustodyRecord }> {
++  return postJson(
++    "/api/v1/reservations/" + encodeURIComponent(reservationId) + "/release",
++    { actor },
++    "Release request",
 +  );
 +}
 +
-+export interface CompatibilityReport {
-+  unit_id: string;
-+  patient_abo: string;
-+  patient_rh: string;
-+  compatible: boolean;
-+  reasons: string[];
++export async function fetchCustody(): Promise<CustodyRecord[]> {
++  const response = await fetch("/api/v1/custody");
++  const body = await readJson<{ custody: CustodyRecord[] }>(
++    response,
++    "Custody request",
++  );
++  return body.custody;
 +}
 +
 +export async function fetchCompatibility(
 +  unitId: string,
-+  patientAbo: string,
-+  patientRh: string,
++  patientGroup: string,
 +  requiresIrradiated: boolean,
-+): Promise<CompatibilityReport> {
++): Promise<CompatibilityPreview> {
 +  const params = new URLSearchParams({
 +    unit_id: unitId,
-+    patient_abo: patientAbo,
-+    patient_rh: patientRh,
++    patient_abo: patientGroup.slice(0, -1),
++    patient_rh: patientGroup.slice(-1),
 +    requires_irradiated: String(requiresIrradiated),
 +  });
-+  const body = await readJson(await fetch("/api/v1/compatibility?" + params.toString()));
-+  return body as CompatibilityReport;
++  const response = await fetch("/api/v1/compatibility?" + params.toString());
++  return readJson<CompatibilityPreview>(response, "Compatibility request");
++}
+diff --git a/workspace/frontend/src/styles.css b/workspace/frontend/src/styles.css
+index d28599c..f06607e 100644
+--- a/workspace/frontend/src/styles.css
++++ b/workspace/frontend/src/styles.css
+@@ -302,3 +302,51 @@ button:disabled {
+     margin-left: 0;
+   }
+ }
++
++.drawer {
++  display: grid;
++  gap: 12px;
++}
++
++.drawer h2 {
++  margin: 0;
++}
++
++.drawer .row {
++  display: flex;
++  flex-wrap: wrap;
++  gap: 12px;
++  align-items: end;
++}
++
++.drawer label {
++  display: grid;
++  gap: 6px;
++  font-size: 13px;
++  font-weight: 600;
++}
++
++.preview-ok {
++  margin: 0;
++  color: #1e5626;
++  font-weight: 600;
++}
++
++.preview-blocked {
++  margin: 0;
++  color: #7c1626;
++  font-weight: 600;
++}
++
++.reservation-state {
++  margin: 0;
++  font-size: 14px;
++}
++
++.custody {
++  margin: 0;
++  padding-left: 18px;
++  font-size: 14px;
++  display: grid;
++  gap: 4px;
++}
+diff --git a/workspace/frontend/src/useReservation.ts b/workspace/frontend/src/useReservation.ts
+new file mode 100644
+index 0000000..0ffd608
+--- /dev/null
++++ b/workspace/frontend/src/useReservation.ts
+@@ -0,0 +1,150 @@
++import { useCallback, useEffect, useRef, useState } from "react";
++import {
++  ApiClientError,
++  createReservation,
++  fetchCompatibility,
++  issueReservation,
++  releaseReservation,
++  type CompatibilityPreview,
++  type Reservation,
++} from "./api";
++import type { BloodUnit } from "./types";
++
++export interface DrawerAlert {
++  kind: "ok" | "error";
++  message: string;
++}
++
++function errorMessage(caught: unknown): string {
++  if (caught instanceof ApiClientError) {
++    return caught.code + ": " + caught.message;
++  }
++  return caught instanceof Error ? caught.message : "Request failed";
++}
++
++function newIdempotencyKey(reservationId: string): string {
++  const random =
++    typeof crypto !== "undefined" && "randomUUID" in crypto
++      ? crypto.randomUUID()
++      : String(Date.now()) + "-" + Math.random().toString(16).slice(2);
++  return "issue-" + reservationId + "-" + random;
++}
++
++export function useReservation(
++  unit: BloodUnit,
++  onChanged: () => void,
++  onAlert: (alert: DrawerAlert) => void,
++) {
++  const [patientGroup, setPatientGroup] = useState("O-");
++  const [wardId, setWardId] = useState("W-01");
++  const [requestedBy, setRequestedBy] = useState("transfusion-nurse");
++  const [requiresIrradiated, setRequiresIrradiated] = useState(false);
++  const [reservation, setReservation] = useState<Reservation | null>(null);
++  const [preview, setPreview] = useState<CompatibilityPreview | null>(null);
++  const [busy, setBusy] = useState(false);
++  const issueKey = useRef<string>("");
++
++  useEffect(() => {
++    setReservation(null);
++    issueKey.current = "";
++  }, [unit.id]);
++
++  useEffect(() => {
++    let cancelled = false;
++    fetchCompatibility(unit.id, patientGroup, requiresIrradiated)
++      .then((next) => {
++        if (!cancelled) {
++          setPreview(next);
++        }
++      })
++      .catch(() => {
++        if (!cancelled) {
++          setPreview(null);
++        }
++      });
++    return () => {
++      cancelled = true;
++    };
++  }, [unit.id, patientGroup, requiresIrradiated]);
++
++  const reserve = useCallback(async () => {
++    setBusy(true);
++    try {
++      const created = await createReservation({
++        unit_id: unit.id,
++        ward_id: wardId,
++        patient_abo: patientGroup.slice(0, -1),
++        patient_rh: patientGroup.slice(-1),
++        requires_irradiated: requiresIrradiated,
++        requested_by: requestedBy,
++      });
++      setReservation(created);
++      issueKey.current = newIdempotencyKey(created.id);
++      onAlert({
++        kind: "ok",
++        message:
++          "Reserved " + unit.id + " until " + created.hold_expires_at.slice(0, 16),
++      });
++      onChanged();
++    } catch (caught) {
++      onAlert({ kind: "error", message: errorMessage(caught) });
++    } finally {
++      setBusy(false);
++    }
++  }, [unit.id, wardId, patientGroup, requiresIrradiated, requestedBy, onAlert, onChanged]);
++
++  const issue = useCallback(async () => {
++    if (!reservation) {
++      return;
++    }
++    setBusy(true);
++    try {
++      const result = await issueReservation(
++        reservation.id,
++        requestedBy,
++        issueKey.current || newIdempotencyKey(reservation.id),
++      );
++      setReservation(result.reservation);
++      onAlert({ kind: "ok", message: "Issued " + unit.id });
++      onChanged();
++    } catch (caught) {
++      onAlert({ kind: "error", message: errorMessage(caught) });
++    } finally {
++      setBusy(false);
++    }
++  }, [reservation, requestedBy, unit.id, onAlert, onChanged]);
++
++  const release = useCallback(async () => {
++    if (!reservation) {
++      return;
++    }
++    setBusy(true);
++    try {
++      const result = await releaseReservation(reservation.id, requestedBy);
++      setReservation(result.reservation);
++      onAlert({ kind: "ok", message: "Released " + unit.id + " back to stock" });
++      onChanged();
++    } catch (caught) {
++      onAlert({ kind: "error", message: errorMessage(caught) });
++    } finally {
++      setBusy(false);
++    }
++  }, [reservation, requestedBy, unit.id, onAlert, onChanged]);
++
++  return {
++    patientGroup,
++    setPatientGroup,
++    wardId,
++    setWardId,
++    requestedBy,
++    setRequestedBy,
++    requiresIrradiated,
++    setRequiresIrradiated,
++    reservation,
++    preview,
++    busy,
++    reserve,
++    issue,
++    release,
++  };
 +}
