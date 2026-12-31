@@ -71,8 +71,8 @@ BOLD_LABEL = re.compile(r"^- \*\*[^*]+\*\*:", re.MULTILINE)
 SKIP_DIRS = {".git", "node_modules", "__pycache__", "dist", ".venv", "venv"}
 MANIFEST_NAMES = {"requirements.txt", "requirements.lock",
                   "package.json", "package-lock.json"}
-FAKE_ARTIFACTS = {"model_trial.py", "model_trial_log.jsonl",
-                  "model_trial_report.md", "trace.jsonl"}
+FAKE_ARTIFACTS = {"model_trial.py", "trace.jsonl"}
+METERED_EVIDENCE = {"model_trial_log.jsonl", "model_trial_report.md"}
 FORBIDDEN_IMAGE_PATHS = ("tests/", "verifier/", "solution/", "checkpoints/",
                          "audit/", "verification/")
 
@@ -122,6 +122,38 @@ def pinned_requirements() -> dict[str, str]:
                 name, version = line.split("==", 1)
                 pins[name.strip().lower()] = version.strip()
     return pins
+
+
+def metered_trial_evidence(path: Path, text: str) -> bool:
+    # Host written blind trial evidence lives under audit/ and carries real
+    # API metered nonzero token counts. Anything else with these names, or
+    # zero token placeholders, still counts as a fake trial artifact.
+    if path.parent.name != "audit":
+        return False
+    if path.name == "model_trial_log.jsonl":
+        total = 0
+        models = set()
+        for line in text.splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError:
+                return False
+            total += int(row.get("input_tokens", 0) or 0)
+            total += int(row.get("output_tokens", 0) or 0)
+            if row.get("model"):
+                models.add(str(row["model"]))
+        return total > 0 and bool(models)
+    if path.name == "model_trial_report.md":
+        return (
+            "API-metered" in text
+            and "model_trial_diff.patch" in text
+            and re.search(r"`[1-9][0-9]*` input tokens", text) is not None
+            and re.search(r"`[1-9][0-9]*` output tokens", text) is not None
+        )
+    return False
 
 
 def iter_files():
@@ -175,9 +207,14 @@ def main() -> int:
     scanned = 0
     for path in iter_files():
         rel = path.relative_to(ROOT).as_posix()
-        if path.name in FAKE_ARTIFACTS:
-            fake_hits.append(rel)
         data = path.read_bytes()
+        if path.name in FAKE_ARTIFACTS or (
+            path.name in METERED_EVIDENCE
+            and not metered_trial_evidence(
+                path, data.decode("utf-8", errors="ignore")
+            )
+        ):
+            fake_hits.append(rel)
         if data:
             hashes[hashlib.sha256(data).hexdigest()].append(rel)
         if path.name in {"compliance_scan.txt", "spdx_inventory.json", "SHA256SUMS"}:

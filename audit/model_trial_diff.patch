@@ -1,0 +1,955 @@
+diff --git a/workspace/backend/main.py b/workspace/backend/main.py
+index edc09e3..be00cd1 100644
+--- a/workspace/backend/main.py
++++ b/workspace/backend/main.py
+@@ -1,20 +1,19 @@
+-"""Blood bank inventory catalog service.
+-
+-The application factory wires the catalog repository, the read cache, and
+-the service clock into the HTTP routers, then serves the built React
+-workbench from the same process when a frontend bundle is present. With
+-DATABASE_URL and REDIS_URL configured, catalog rows live in PostgreSQL and
+-cached reads live in Redis; without them the deterministic embedded
+-catalog and a process local cache serve the identical routes offline.
+-"""
+-
+ from __future__ import annotations
+ 
++import asyncio
++import threading
++from contextlib import contextmanager
++from datetime import datetime, timedelta, timezone
+ from pathlib import Path
++from typing import Literal
++from urllib.parse import unquote, urlsplit
++from uuid import uuid4
+ 
+-from fastapi import FastAPI
++from fastapi import APIRouter, FastAPI, Header, Request
+ from fastapi.middleware.cors import CORSMiddleware
++from fastapi.responses import JSONResponse
+ from fastapi.staticfiles import StaticFiles
++from pydantic import BaseModel, Field, field_validator
+ 
+ from cache import make_cache
+ from clock import Clock
+@@ -25,31 +24,378 @@ from routes_catalog import build_catalog_router
+ from routes_health import build_health_router
+ 
+ 
++ABO = Literal['O', 'A', 'B', 'AB']
++Rh = Literal['+', '-']
++ANTIGENS = {'O': set(), 'A': {'A'}, 'B': {'B'}, 'AB': {'A', 'B'}}
++
++
++class ReservationRequest(BaseModel):
++    unit_id: str = Field(min_length=1)
++    ward_id: str = Field(min_length=1)
++    patient_abo: ABO
++    patient_rh: Rh
++    requires_irradiated: bool = False
++    requested_by: str = Field(min_length=1)
++
++    @field_validator('unit_id', 'ward_id', 'requested_by')
++    @classmethod
++    def nonblank(cls, value: str) -> str:
++        value = value.strip()
++        if not value:
++            raise ValueError('Must not be blank')
++        return value
++
++
++class Refusal(Exception):
++    def __init__(self, status: int, code: str):
++        self.status = status
++        self.code = code
++        super().__init__(code)
++
++
++def instant(value) -> datetime:
++    if isinstance(value, str):
++        value = datetime.fromisoformat(value.replace('Z', '+00:00'))
++    if value.tzinfo is None:
++        value = value.replace(tzinfo=timezone.utc)
++    return value.astimezone(timezone.utc)
++
++
++def reasons_for(unit, abo, rh, irradiated, now):
++    reasons = []
++    if instant(unit['expires_at']) <= now:
++        reasons.append('UNIT_EXPIRED')
++    donor = ANTIGENS[unit['abo']]
++    patient = ANTIGENS[abo]
++    if unit['component'] == 'PLASMA':
++        compatible = patient <= donor
++    else:
++        compatible = donor <= patient and not (unit['rh'] == '+' and rh == '-')
++    if not compatible:
++        reasons.append('INCOMPATIBLE_GROUP')
++    if irradiated and not unit['irradiated']:
++        reasons.append('IRRADIATION_REQUIRED')
++    return reasons
++
++
++def serialise(row):
++    return {key: value.isoformat() if isinstance(value, datetime) else value for key, value in row.items()}
++
++
++class Workflow:
++    def __init__(self, repository, cache, clock, settings):
++        self.repository = repository
++        self.cache = cache
++        self.clock = clock
++        self.database_url = settings.database_url
++        self.lock = threading.RLock()
++        self.reservations = {}
++        self.ledger = []
++        self.cursor = None
++
++    def now(self):
++        value = self.clock.now
++        return instant(value() if callable(value) else value)
++
++    def connect(self):
++        import pg8000.dbapi
++        url = urlsplit(self.database_url)
++        return pg8000.dbapi.connect(
++            user=unquote(url.username or ''),
++            password=unquote(url.password or ''),
++            host=url.hostname or 'localhost',
++            port=url.port or 5432,
++            database=unquote(url.path.lstrip('/')),
++        )
++
++    @contextmanager
++    def transaction(self):
++        with self.lock:
++            connection = self.connect() if self.database_url else None
++            try:
++                if connection is not None:
++                    self.cursor = connection.cursor()
++                    self.cursor.execute('SELECT pg_advisory_xact_lock(519239)')
++                yield
++                if connection is not None:
++                    connection.commit()
++            except BaseException:
++                if connection is not None:
++                    connection.rollback()
++                raise
++            finally:
++                self.cursor = None
++                if connection is not None:
++                    connection.close()
++
++    def query(self, sql, params=()):
++        self.cursor.execute(sql, params)
++        columns = [column[0] for column in self.cursor.description]
++        return [dict(zip(columns, row)) for row in self.cursor.fetchall()]
++
++    def unit(self, unit_id):
++        if self.cursor is not None:
++            rows = self.query('SELECT * FROM blood_units WHERE id = %s FOR UPDATE', (unit_id,))
++            unit = rows[0] if rows else None
++        else:
++            getter = getattr(self.repository, 'get_unit', None)
++            if getter is not None:
++                unit = getter(unit_id)
++            else:
++                unit = next((row for row in self.repository.list_units() if row['id'] == unit_id), None)
++        if unit is None:
++            raise Refusal(404, 'UNIT_NOT_FOUND')
++        return dict(unit)
++
++    def set_unit_status(self, unit_id, status):
++        if self.cursor is not None:
++            self.cursor.execute('UPDATE blood_units SET status = %s WHERE id = %s', (status, unit_id))
++            return
++        for name in ('set_unit_status', 'update_unit_status'):
++            setter = getattr(self.repository, name, None)
++            if callable(setter):
++                setter(unit_id, status)
++                return
++        changed = False
++        for name in ('_units', 'units', '_units_by_id', '_unit_by_id'):
++            collection = getattr(self.repository, name, None)
++            if isinstance(collection, dict):
++                rows = collection.values()
++            elif isinstance(collection, list):
++                rows = collection
++            else:
++                continue
++            for row in rows:
++                if isinstance(row, dict) and row.get('id') == unit_id:
++                    row['status'] = status
++                    changed = True
++        if not changed:
++            raise RuntimeError('Embedded repository does not expose mutable unit storage')
++
++    def reservation(self, reservation_id):
++        if self.cursor is not None:
++            rows = self.query('SELECT * FROM reservations WHERE id = %s FOR UPDATE', (reservation_id,))
++            row = rows[0] if rows else None
++        else:
++            row = self.reservations.get(reservation_id)
++        if row is None:
++            raise Refusal(404, 'RESERVATION_NOT_FOUND')
++        return dict(row)
++
++    def all_reservations(self):
++        if self.cursor is not None:
++            return self.query('SELECT * FROM reservations ORDER BY created_at, id')
++        return [dict(row) for row in self.reservations.values()]
++
++    def custody(self):
++        if self.cursor is not None:
++            return self.query('SELECT * FROM custody_ledger ORDER BY seq')
++        return [dict(row) for row in self.ledger]
++
++    def save_reservation(self, row):
++        if self.cursor is not None:
++            columns = tuple(row)
++            placeholders = ', '.join(['%s'] * len(columns))
++            self.cursor.execute(
++                'INSERT INTO reservations (' + ', '.join(columns) + ') VALUES (' + placeholders + ')',
++                tuple(row.values()),
++            )
++        else:
++            self.reservations[row['id']] = dict(row)
++
++    def transition(self, reservation, status, unit_status):
++        self.set_unit_status(reservation['unit_id'], unit_status)
++        if self.cursor is not None:
++            self.cursor.execute('UPDATE reservations SET status = %s WHERE id = %s', (status, reservation['id']))
++        else:
++            self.reservations[reservation['id']]['status'] = status
++        reservation['status'] = status
++
++    def expire(self, now):
++        changed = False
++        if self.cursor is not None:
++            rows = self.query("SELECT * FROM reservations WHERE status = 'RESERVED' AND hold_expires_at <= %s FOR UPDATE", (now,))
++        else:
++            rows = [row for row in self.reservations.values() if row['status'] == 'RESERVED' and instant(row['hold_expires_at']) <= now]
++        for row in rows:
++            self.transition(row, 'EXPIRED', 'AVAILABLE')
++            changed = True
++        return changed
++
++    def append_custody(self, reservation, action, key, now):
++        row = {
++            'id': 'C-' + uuid4().hex,
++            'reservation_id': reservation['id'],
++            'unit_id': reservation['unit_id'],
++            'action': action,
++            'actor': reservation['requested_by'],
++            'idempotency_key': key,
++            'recorded_at': now,
++        }
++        if self.cursor is not None:
++            columns = tuple(row)
++            placeholders = ', '.join(['%s'] * len(columns))
++            row = self.query(
++                'INSERT INTO custody_ledger (' + ', '.join(columns) + ') VALUES (' + placeholders + ') RETURNING *',
++                tuple(row.values()),
++            )[0]
++        else:
++            row['seq'] = len(self.ledger) + 1
++            self.ledger.append(dict(row))
++        return row
++
++    def invalidate(self):
++        self.cache.invalidate_prefix('bb:')
++
++
++def build_workflow_router(workflow):
++    router = APIRouter(prefix='/api/v1')
++
++    @router.get('/compatibility')
++    def compatibility(unit_id: str, patient_abo: ABO, patient_rh: Rh, requires_irradiated: bool = False):
++        with workflow.transaction():
++            unit = workflow.unit(unit_id)
++            reasons = reasons_for(unit, patient_abo, patient_rh, requires_irradiated, workflow.now())
++            return {'unit_id': unit_id, 'compatible': not reasons, 'reasons': reasons}
++
++    @router.post('/reservations', status_code=201)
++    def reserve(body: ReservationRequest):
++        with workflow.transaction():
++            now = workflow.now()
++            unit = workflow.unit(body.unit_id)
++            reasons = reasons_for(unit, body.patient_abo, body.patient_rh, body.requires_irradiated, now)
++            if 'UNIT_EXPIRED' in reasons:
++                raise Refusal(403, 'UNIT_EXPIRED')
++            if unit['status'] == 'RESERVED':
++                raise Refusal(409, 'UNIT_ALREADY_HELD')
++            if unit['status'] != 'AVAILABLE':
++                raise Refusal(409, 'UNIT_UNAVAILABLE')
++            if reasons:
++                raise Refusal(422, reasons[0])
++            row = {
++                'id': 'R-' + uuid4().hex,
++                **body.model_dump(),
++                'status': 'RESERVED',
++                'created_at': now,
++                'hold_expires_at': now + timedelta(hours=48),
++            }
++            workflow.set_unit_status(body.unit_id, 'RESERVED')
++            workflow.save_reservation(row)
++        workflow.invalidate()
++        return serialise(row)
++
++    @router.get('/reservations')
++    def reservations(status: str | None = None, unit_id: str | None = None, unit: str | None = None):
++        with workflow.transaction():
++            rows = workflow.all_reservations()
++        selected_unit = unit_id or unit
++        items = [serialise(row) for row in rows if (not status or row['status'] == status) and (not selected_unit or row['unit_id'] == selected_unit)]
++        return {'items': items, 'total': len(items)}
++
++    @router.get('/reservations/{reservation_id}')
++    def reservation(reservation_id: str):
++        with workflow.transaction():
++            return serialise(workflow.reservation(reservation_id))
++
++    @router.post('/reservations/{reservation_id}/issue', status_code=201)
++    def issue(reservation_id: str, idempotency_key: str | None = Header(default=None, alias='Idempotency-Key')):
++        key = (idempotency_key or '').strip()
++        if not key:
++            raise Refusal(400, 'IDEMPOTENCY_KEY_REQUIRED')
++        with workflow.transaction():
++            row = workflow.reservation(reservation_id)
++            for record in workflow.custody():
++                if record['idempotency_key'] == key:
++                    if record['reservation_id'] != reservation_id:
++                        raise Refusal(409, 'IDEMPOTENCY_KEY_CONFLICT')
++                    return JSONResponse(status_code=200, content=serialise(record))
++            now = workflow.now()
++            if row['status'] == 'EXPIRED' or (row['status'] == 'RESERVED' and instant(row['hold_expires_at']) <= now):
++                raise Refusal(410, 'HOLD_EXPIRED')
++            if row['status'] != 'RESERVED':
++                raise Refusal(409, 'RESERVATION_NOT_ACTIVE')
++            unit = workflow.unit(row['unit_id'])
++            if instant(unit['expires_at']) <= now:
++                raise Refusal(403, 'UNIT_EXPIRED')
++            if unit['status'] != 'RESERVED':
++                raise Refusal(409, 'RESERVATION_NOT_ACTIVE')
++            workflow.transition(row, 'ISSUED', 'ISSUED')
++            record = workflow.append_custody(row, 'ISSUED', key, now)
++        workflow.invalidate()
++        return serialise(record)
++
++    @router.post('/reservations/{reservation_id}/release')
++    def release(reservation_id: str):
++        with workflow.transaction():
++            row = workflow.reservation(reservation_id)
++            if row['status'] != 'RESERVED':
++                raise Refusal(409, 'RESERVATION_NOT_ACTIVE')
++            workflow.transition(row, 'RELEASED', 'AVAILABLE')
++            record = workflow.append_custody(row, 'RELEASED', None, workflow.now())
++        workflow.invalidate()
++        return {**serialise(row), 'custody': serialise(record)}
++
++    @router.get('/custody')
++    def custody(reservation_id: str | None = None, unit_id: str | None = None):
++        with workflow.transaction():
++            rows = workflow.custody()
++        items = [serialise(row) for row in rows if (not reservation_id or row['reservation_id'] == reservation_id) and (not unit_id or row['unit_id'] == unit_id)]
++        return {'items': items, 'total': len(items)}
++
++    return router
++
++
+ def create_app(settings: Settings | None = None) -> FastAPI:
+     resolved = settings if settings is not None else Settings.from_env()
+     clock = Clock()
+     repository = make_repository(resolved)
+     cache = make_cache(resolved)
++    workflow = Workflow(repository, cache, clock, resolved)
++    request_lock = threading.Lock()
+ 
+     app = FastAPI(title=resolved.service_name, version=resolved.service_version)
+     app.add_middleware(
+         CORSMiddleware,
+-        allow_origins=["*"],
+-        allow_methods=["*"],
+-        allow_headers=["*"],
++        allow_origins=['*'],
++        allow_methods=['*'],
++        allow_headers=['*'],
+     )
+     register_error_handlers(app)
+     app.state.settings = resolved
+     app.state.clock = clock
+     app.state.repository = repository
+     app.state.cache = cache
++    app.state.workflow = workflow
++
++    @app.exception_handler(Refusal)
++    async def refusal_handler(request: Request, exc: Refusal):
++        return JSONResponse(status_code=exc.status, content={'code': exc.code, 'detail': {'code': exc.code, 'message': exc.code.replace('_', ' ').title()}})
++
++    def expire_holds():
++        with workflow.transaction():
++            changed = workflow.expire(workflow.now())
++        if changed:
++            workflow.invalidate()
++
++    @app.middleware('http')
++    async def consistent_stock(request: Request, call_next):
++        if not request.url.path.startswith('/api/v1/'):
++            return await call_next(request)
++        while not request_lock.acquire(blocking=False):
++            await asyncio.sleep(0.002)
++        try:
++            await asyncio.to_thread(expire_holds)
++            return await call_next(request)
++        finally:
++            request_lock.release()
+ 
+     app.include_router(build_health_router(repository, cache, clock, resolved))
+     app.include_router(build_catalog_router(repository, cache, clock, resolved))
++    app.include_router(build_workflow_router(workflow))
+ 
+-    dist = Path(__file__).resolve().parent.parent / "frontend" / "dist"
++    dist = Path(__file__).resolve().parent.parent / 'frontend' / 'dist'
+     if dist.is_dir():
+-        app.mount("/", StaticFiles(directory=str(dist), html=True), name="spa")
++        app.mount('/', StaticFiles(directory=str(dist), html=True), name='spa')
+     return app
+ 
+ 
+diff --git a/workspace/frontend/src/App.tsx b/workspace/frontend/src/App.tsx
+index a884042..27cda66 100644
+--- a/workspace/frontend/src/App.tsx
++++ b/workspace/frontend/src/App.tsx
+@@ -1,4 +1,4 @@
+-import { useMemo, useState } from "react";
++import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+ import FilterBar from "./FilterBar";
+ import StatsPanel from "./StatsPanel";
+ import UnitCatalog from "./UnitCatalog";
+@@ -9,19 +9,198 @@ import { EMPTY_FILTERS, type BloodUnit, type CatalogFilters } from "./types";
+ 
+ const FIXTURE_NOW_ISO = "2027-01-04T08:00:00+00:00";
+ 
++interface Reservation {
++  id: string;
++  unit_id: string;
++  ward_id: string;
++  patient_abo: string;
++  patient_rh: string;
++  requires_irradiated: boolean;
++  requested_by: string;
++  status: string;
++  hold_expires_at: string;
++}
++
++interface CustodyRecord {
++  id: string;
++  reservation_id: string;
++  unit_id: string;
++  action: string;
++  actor: string;
++  recorded_at: string;
++}
++
++interface Compatibility {
++  compatible: boolean;
++  reasons: string[];
++}
++
++interface Notice {
++  error: boolean;
++  text: string;
++}
++
++async function request<T>(path: string, options?: RequestInit): Promise<T> {
++  const response = await fetch(path, options);
++  const body = await response.json();
++  if (!response.ok) {
++    const detail = body.detail;
++    const message = body.code ?? detail?.code ?? (typeof detail === "string" ? detail : detail?.[0]?.msg) ?? `Request failed (${response.status})`;
++    throw new Error(message);
++  }
++  return body as T;
++}
++
++function messageOf(error: unknown): string {
++  return error instanceof Error ? error.message : "The request failed.";
++}
++
+ export default function App() {
+   const [filters, setFilters] = useState<CatalogFilters>(EMPTY_FILTERS);
+   const [selected, setSelected] = useState<BloodUnit | null>(null);
++  const [patientAbo, setPatientAbo] = useState("O");
++  const [patientRh, setPatientRh] = useState("-");
++  const [wardId, setWardId] = useState("");
++  const [requestedBy, setRequestedBy] = useState("");
++  const [requiresIrradiated, setRequiresIrradiated] = useState(false);
++  const [reservation, setReservation] = useState<Reservation | null>(null);
++  const [compatibility, setCompatibility] = useState<Compatibility | null>(null);
++  const [ledger, setLedger] = useState<CustodyRecord[]>([]);
++  const [notice, setNotice] = useState<Notice | null>(null);
++  const [busy, setBusy] = useState(false);
++  const [loadingHold, setLoadingHold] = useState(false);
++  const [revision, setRevision] = useState(0);
++  const issueKeys = useRef(new Map<string, string>());
+   const catalog = useCatalog(filters);
+   const history = useUnitHistory(selected?.id ?? null);
+ 
+   const selectedFresh = useMemo(() => {
+-    if (!selected) {
+-      return null;
+-    }
++    if (!selected) return null;
+     return catalog.units.find((unit) => unit.id === selected.id) ?? selected;
+   }, [catalog.units, selected]);
+ 
++  const refresh = useCallback(() => {
++    catalog.refresh();
++    setRevision((value) => value + 1);
++  }, [catalog.refresh]);
++
++  useEffect(() => {
++    if (!wardId && catalog.wards.length > 0) setWardId(catalog.wards[0].id);
++  }, [catalog.wards, wardId]);
++
++  useEffect(() => {
++    const controller = new AbortController();
++    request<{ items: CustodyRecord[] }>("/api/v1/custody", { signal: controller.signal })
++      .then((data) => { if (!controller.signal.aborted) setLedger(data.items); })
++      .catch((error) => {
++        if (!controller.signal.aborted) setNotice({ error: true, text: messageOf(error) });
++      });
++    return () => controller.abort();
++  }, [revision]);
++
++  useEffect(() => {
++    if (!selected) return;
++    const controller = new AbortController();
++    setLoadingHold(true);
++    const query = new URLSearchParams({ unit_id: selected.id, status: "RESERVED" });
++    request<{ items: Reservation[] }>(`/api/v1/reservations?${query}`, { signal: controller.signal })
++      .then(({ items }) => {
++        if (controller.signal.aborted) return;
++        const hold = items[0] ?? null;
++        setReservation(hold);
++        if (hold) {
++          setPatientAbo(hold.patient_abo);
++          setPatientRh(hold.patient_rh);
++          setWardId(hold.ward_id);
++          setRequiresIrradiated(hold.requires_irradiated);
++          setRequestedBy(hold.requested_by);
++        }
++      })
++      .catch((error) => {
++        if (!controller.signal.aborted) setNotice({ error: true, text: messageOf(error) });
++      })
++      .finally(() => { if (!controller.signal.aborted) setLoadingHold(false); });
++    return () => controller.abort();
++  }, [selected?.id, revision]);
++
++  useEffect(() => {
++    setCompatibility(null);
++    if (!selected) return;
++    const controller = new AbortController();
++    const query = new URLSearchParams({
++      unit_id: selected.id,
++      patient_abo: patientAbo,
++      patient_rh: patientRh,
++      requires_irradiated: String(requiresIrradiated),
++    });
++    request<Compatibility>(`/api/v1/compatibility?${query}`, { signal: controller.signal })
++      .then((result) => { if (!controller.signal.aborted) setCompatibility(result); })
++      .catch((error) => {
++        if (!controller.signal.aborted) setNotice({ error: true, text: messageOf(error) });
++      });
++    return () => controller.abort();
++  }, [selected?.id, patientAbo, patientRh, requiresIrradiated, revision]);
++
++  function selectUnit(unit: BloodUnit) {
++    if (busy || selected?.id === unit.id) return;
++    setReservation(null);
++    setCompatibility(null);
++    setNotice(null);
++    setLoadingHold(true);
++    setSelected(unit);
++  }
++
++  async function perform(action: "reserve" | "issue" | "release") {
++    if (!selectedFresh || busy || loadingHold) return;
++    const unit = selectedFresh;
++    setBusy(true);
++    setNotice(null);
++    try {
++      if (action === "reserve") {
++        const hold = await request<Reservation>("/api/v1/reservations", {
++          method: "POST",
++          headers: { "Content-Type": "application/json" },
++          body: JSON.stringify({
++            unit_id: unit.id,
++            ward_id: wardId,
++            patient_abo: patientAbo,
++            patient_rh: patientRh,
++            requires_irradiated: requiresIrradiated,
++            requested_by: requestedBy.trim(),
++          }),
++        });
++        setReservation(hold);
++        setSelected({ ...unit, status: "RESERVED" });
++        setNotice({ error: false, text: `${unit.id} reserved. Hold expires ${hold.hold_expires_at}.` });
++      } else if (reservation) {
++        const id = encodeURIComponent(reservation.id);
++        if (action === "issue") {
++          let key = issueKeys.current.get(id);
++          if (!key) {
++            key = `issue-${id}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
++            issueKeys.current.set(id, key);
++          }
++          await request<CustodyRecord>(`/api/v1/reservations/${id}/issue`, {
++            method: "POST",
++            headers: { "Idempotency-Key": key },
++          });
++          setSelected({ ...unit, status: "ISSUED" });
++          setNotice({ error: false, text: `${unit.id} issued successfully.` });
++        } else {
++          await request<Reservation>(`/api/v1/reservations/${id}/release`, { method: "POST" });
++          setSelected({ ...unit, status: "AVAILABLE" });
++          setNotice({ error: false, text: `${unit.id} released to stock.` });
++        }
++        setReservation(null);
++      }
++    } catch (error) {
++      setNotice({ error: true, text: messageOf(error) });
++    } finally {
++      setBusy(false);
++      refresh();
++    }
++  }
++
+   return (
+     <main className="shell">
+       <header className="masthead">
+@@ -29,42 +208,99 @@ export default function App() {
+           <h1>Blood Bank Workbench</h1>
+           <p>Synthetic inventory for transfusion workflow evaluation.</p>
+         </div>
+-        <button type="button" onClick={catalog.refresh}>
+-          Refresh catalog
+-        </button>
++        <button type="button" onClick={refresh} disabled={busy}>Refresh catalog</button>
+       </header>
+-      {catalog.error ? (
+-        <div role="alert" className="alert alert-error">
+-          {catalog.error}
++      {catalog.error && <div role="alert" className="alert alert-error">{catalog.error}</div>}
++      {notice && (
++        <div role="alert" className={notice.error ? "alert alert-error" : "alert alert-success"}>
++          {notice.text}
+         </div>
+-      ) : null}
++      )}
+       <StatsPanel summary={catalog.summary} />
+-      <FilterBar
+-        filters={filters}
+-        onChange={setFilters}
+-        visibleCount={catalog.units.length}
+-      />
++      <FilterBar filters={filters} onChange={setFilters} visibleCount={catalog.units.length} />
+       <section className="panel">
+         {catalog.loading && catalog.units.length === 0 ? (
+           <p>Loading catalog.</p>
+         ) : (
+-          <UnitCatalog
+-            units={catalog.units}
+-            selectedId={selectedFresh?.id ?? null}
+-            nowIso={FIXTURE_NOW_ISO}
+-            onSelect={setSelected}
+-          />
++          <UnitCatalog units={catalog.units} selectedId={selectedFresh?.id ?? null} nowIso={FIXTURE_NOW_ISO} onSelect={selectUnit} />
+         )}
+       </section>
+       {selectedFresh ? (
+-        <UnitDetail unit={selectedFresh} history={history} wards={catalog.wards} />
++        <>
++          <aside className="panel reservation-drawer" aria-label="Reservation drawer" style={{ position: "fixed", right: 0, top: 0, bottom: 0, width: "min(420px, 100vw)", boxSizing: "border-box", overflowY: "auto", zIndex: 10, background: "white", color: "#172b3a", padding: "1.5rem", boxShadow: "0 0 24px #0003" }}>
++            <button type="button" disabled={busy} onClick={() => { setSelected(null); setReservation(null); }}>Close</button>
++            <h2>Reservation for {selectedFresh.id}</h2>
++            <p>{selectedFresh.abo}{selectedFresh.rh} · {selectedFresh.component} · {selectedFresh.status}</p>
++            {notice && <p aria-live="polite" className={notice.error ? "alert alert-error" : "alert alert-success"}>{notice.text}</p>}
++            {loadingHold && <p>Checking active holds.</p>}
++            <form onSubmit={(event) => { event.preventDefault(); void perform("reserve"); }}>
++              <fieldset disabled={busy || loadingHold || Boolean(reservation)} style={{ display: "grid", gap: "1rem", border: 0, padding: 0 }}>
++                <legend>Patient blood group</legend>
++                <label htmlFor="patient-abo">Patient ABO</label>
++                <select id="patient-abo" name="patient_abo" value={patientAbo} onChange={(event) => setPatientAbo(event.target.value)}>
++                  {['O', 'A', 'B', 'AB'].map((group) => <option key={group} value={group}>{group}</option>)}
++                </select>
++                <label htmlFor="patient-rh">Patient Rh</label>
++                <select id="patient-rh" name="patient_rh" value={patientRh} onChange={(event) => setPatientRh(event.target.value)}>
++                  <option value="-">-</option>
++                  <option value="+">+</option>
++                </select>
++                <label htmlFor="ward-id">Ward</label>
++                <select id="ward-id" name="ward_id" required value={wardId} onChange={(event) => setWardId(event.target.value)}>
++                  <option value="">Choose a ward</option>
++                  {catalog.wards.map((ward) => <option key={ward.id} value={ward.id}>{ward.name} ({ward.id})</option>)}
++                </select>
++                <label htmlFor="requested-by">Requested by</label>
++                <input id="requested-by" name="requested_by" required value={requestedBy} onChange={(event) => setRequestedBy(event.target.value)} />
++                <label>
++                  <input type="checkbox" name="requires_irradiated" checked={requiresIrradiated} onChange={(event) => setRequiresIrradiated(event.target.checked)} />
++                  Requires irradiated unit
++                </label>
++              </fieldset>
++              {compatibility && (
++                <p aria-live="polite" className={compatibility.compatible ? "" : "alert alert-error"}>
++                  {compatibility.compatible ? "Compatible" : `Incompatible: ${compatibility.reasons.join(", ")}`}
++                </p>
++              )}
++              {!reservation && (
++                <button type="submit" disabled={busy || loadingHold || !wardId || !requestedBy.trim() || selectedFresh.status !== "AVAILABLE"}>Reserve</button>
++              )}
++            </form>
++            {reservation && (
++              <section>
++                <h3>Active reservation</h3>
++                <p>{reservation.id}</p>
++                <p>Hold expires {reservation.hold_expires_at}</p>
++                <button type="button" disabled={busy || loadingHold} onClick={() => void perform("issue")}>Issue</button>
++                <button type="button" disabled={busy || loadingHold} onClick={() => void perform("release")}>Release</button>
++              </section>
++            )}
++          </aside>
++          <UnitDetail unit={selectedFresh} history={history} wards={catalog.wards} />
++        </>
+       ) : (
+         <section className="panel">
+-          <p className="empty-note">
+-            Select a catalog row to inspect the unit and its laboratory history.
+-          </p>
++          <p className="empty-note">Select a catalog row to inspect the unit and manage a reservation.</p>
+         </section>
+       )}
++      <section className="panel" aria-label="Chain of custody">
++        <h2>Chain of custody</h2>
++        <table className="catalog" aria-label="Custody ledger">
++          <thead><tr><th>Recorded at</th><th>Unit</th><th>Reservation</th><th>Action</th><th>Actor</th></tr></thead>
++          <tbody>
++            {ledger.map((record) => (
++              <tr key={record.id}>
++                <td>{record.recorded_at}</td>
++                <td>{record.unit_id}</td>
++                <td>{record.reservation_id}</td>
++                <td>{record.action}</td>
++                <td>{record.actor}</td>
++              </tr>
++            ))}
++            {!ledger.length && <tr><td colSpan={5}>No custody movements recorded.</td></tr>}
++          </tbody>
++        </table>
++      </section>
+       <WardDirectory wards={catalog.wards} />
+     </main>
+   );
+diff --git a/workspace/frontend/src/api.ts b/workspace/frontend/src/api.ts
+index c85bd5c..c8767a6 100644
+--- a/workspace/frontend/src/api.ts
++++ b/workspace/frontend/src/api.ts
+@@ -1,15 +1,23 @@
+ import type {
+   BloodUnit,
+   CatalogFilters,
++  CompatibilityRequest,
++  CompatibilityResult,
+   CrossmatchRow,
++  CustodyRecord,
+   InventorySummary,
++  Reservation,
++  ReservationFilters,
++  ReservationRequest,
+   Ward,
+ } from "./types";
+ 
+ export type { BloodUnit } from "./types";
+ 
+ interface ErrorBody {
+-  detail?: { code?: string; message?: string } | string;
++  code?: string;
++  message?: string;
++  detail?: { code?: string; message?: string } | string | Array<{ msg?: string }>;
+ }
+ 
+ export class ApiClientError extends Error {
+@@ -18,26 +26,31 @@ export class ApiClientError extends Error {
+ 
+   constructor(status: number, code: string, message: string) {
+     super(message);
++    this.name = "ApiClientError";
+     this.status = status;
+     this.code = code;
+   }
+ }
+ 
+ async function readJson<T>(response: Response, label: string): Promise<T> {
+-  const body = (await response.json().catch(() => ({}))) as ErrorBody & T;
++  const body = await response.json().catch(() => ({}));
+   if (!response.ok) {
+-    const detail = body.detail;
+-    if (detail && typeof detail === "object") {
+-      throw new ApiClientError(
+-        response.status,
+-        detail.code ?? "REQUEST_FAILED",
+-        detail.message ?? label + " failed with status " + response.status,
+-      );
++    const error = (body ?? {}) as ErrorBody;
++    const detail = error.detail;
++    let code = error.code ?? "REQUEST_FAILED";
++    let message = error.message;
++    if (typeof detail === "string") {
++      message = detail;
++    } else if (Array.isArray(detail)) {
++      message = detail.map((entry) => entry.msg).filter(Boolean).join(", ");
++    } else if (detail) {
++      code = detail.code ?? code;
++      message = detail.message ?? message;
+     }
+     throw new ApiClientError(
+       response.status,
+-      "REQUEST_FAILED",
+-      label + " failed with status " + response.status,
++      code,
++      message || (code !== "REQUEST_FAILED" ? code : label + " failed with status " + response.status),
+     );
+   }
+   return body as T;
+@@ -100,3 +113,78 @@ export async function fetchUnitCrossmatches(
+   );
+   return body.crossmatches;
+ }
++
++export async function fetchCompatibility(
++  request: CompatibilityRequest,
++): Promise<CompatibilityResult> {
++  const params = new URLSearchParams({
++    unit_id: request.unit_id,
++    patient_abo: request.patient_abo,
++    patient_rh: request.patient_rh,
++    requires_irradiated: String(request.requires_irradiated),
++  });
++  const response = await fetch("/api/v1/compatibility?" + params.toString());
++  return readJson<CompatibilityResult>(response, "Compatibility preview");
++}
++
++export async function createReservation(
++  request: ReservationRequest,
++): Promise<Reservation> {
++  const response = await fetch("/api/v1/reservations", {
++    method: "POST",
++    headers: { "Content-Type": "application/json" },
++    body: JSON.stringify(request),
++  });
++  return readJson<Reservation>(response, "Reservation");
++}
++
++export async function fetchReservation(id: string): Promise<Reservation> {
++  const response = await fetch("/api/v1/reservations/" + encodeURIComponent(id));
++  return readJson<Reservation>(response, "Reservation request");
++}
++
++export async function fetchReservations(
++  filters: ReservationFilters = {},
++): Promise<Reservation[]> {
++  const params = new URLSearchParams();
++  if (filters.status) params.set("status", filters.status);
++  if (filters.unit_id) params.set("unit_id", filters.unit_id);
++  const query = params.toString();
++  const response = await fetch("/api/v1/reservations" + (query ? "?" + query : ""));
++  const body = await readJson<{ reservations: Reservation[] } | Reservation[]>(
++    response,
++    "Reservations request",
++  );
++  return Array.isArray(body) ? body : body.reservations;
++}
++
++export async function issueReservation(
++  id: string,
++  idempotencyKey: string,
++): Promise<CustodyRecord> {
++  const response = await fetch(
++    "/api/v1/reservations/" + encodeURIComponent(id) + "/issue",
++    {
++      method: "POST",
++      headers: { "Idempotency-Key": idempotencyKey },
++    },
++  );
++  return readJson<CustodyRecord>(response, "Issue reservation");
++}
++
++export async function releaseReservation(id: string): Promise<Reservation | CustodyRecord> {
++  const response = await fetch(
++    "/api/v1/reservations/" + encodeURIComponent(id) + "/release",
++    { method: "POST" },
++  );
++  return readJson<Reservation | CustodyRecord>(response, "Release reservation");
++}
++
++export async function fetchCustody(): Promise<CustodyRecord[]> {
++  const response = await fetch("/api/v1/custody");
++  const body = await readJson<{ custody: CustodyRecord[] } | CustodyRecord[]>(
++    response,
++    "Chain of custody request",
++  );
++  return Array.isArray(body) ? body : body.custody;
++}
+diff --git a/workspace/frontend/src/types.ts b/workspace/frontend/src/types.ts
+index 47ca7f7..9c08a2b 100644
+--- a/workspace/frontend/src/types.ts
++++ b/workspace/frontend/src/types.ts
+@@ -81,3 +81,47 @@ export const EMPTY_FILTERS: CatalogFilters = {
+ };
+ 
+ export const BLOOD_GROUPS = ["O-", "O+", "A-", "A+", "B-", "B+", "AB-", "AB+"];
++
++export type PatientABO = "O" | "A" | "B" | "AB";
++export type PatientRh = "+" | "-";
++
++export interface CompatibilityRequest {
++  unit_id: string;
++  patient_abo: PatientABO;
++  patient_rh: PatientRh;
++  requires_irradiated: boolean;
++}
++
++export interface CompatibilityResult {
++  compatible: boolean;
++  reasons: string[];
++}
++
++export interface ReservationRequest extends CompatibilityRequest {
++  ward_id: string;
++  requested_by: string;
++}
++
++export interface Reservation extends ReservationRequest {
++  id: string;
++  status: string;
++  created_at: string;
++  hold_expires_at: string;
++  issued_at?: string | null;
++  released_at?: string | null;
++}
++
++export interface ReservationFilters {
++  status?: string;
++  unit_id?: string;
++}
++
++export interface CustodyRecord {
++  id: string;
++  reservation_id: string;
++  unit_id: string;
++  action: string;
++  recorded_at: string;
++  ward_id?: string;
++  requested_by?: string;
++}

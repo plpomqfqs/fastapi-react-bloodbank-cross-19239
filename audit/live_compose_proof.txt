@@ -1,0 +1,99 @@
+# Live Docker Verification Proof (#19239 V3.0.0)
+
+- Static AST Reachability: {'pkg': 'backend', 'entries': ['main'], 'total_modules': 16, 'reachable_count': 16, 'orphans': []}
+- Exact Duplicate Code/SQL Files: 0
+- Compose Services: ['api', 'db', 'cache', 'verify'] (valid=True, drivers_match=True)
+- Patch Divergence (`reference.patch` vs `alt_impl.patch`): SequenceMatcher = 0.094
+- Solve Container Isolation: True
+
+## NOP (Untouched Starter)
+- runner: live_docker_compose
+- verify_rc: 1
+- tail:
+19239nop-cache-1 Waiting 
+ Container v3live19239nop-api-1 Waiting 
+ Container v3live19239nop-db-1 Healthy 
+ Container v3live19239nop-cache-1 Healthy 
+ Container v3live19239nop-api-1 Healthy 
+ Container v3live19239nop-verify-run-fc95c3cf9d78 Creating 
+ Container v3live19239nop-verify-run-fc95c3cf9d78 Created 
+live check failed: AssertionError((405, {'detail': 'Method Not Allowed'}))
+--- STDOUT ---
+8 [frontend 2/6] WORKDIR /build
+#18 CACHED
+
+#19 [runtime 7/7] RUN useradd --create-home --uid 10001 bloodbank && chown -R bloodbank /app
+#19 CACHED
+
+#20 exporting to image
+#20 exporting layers done
+#20 exporting manifest sha256:74dd9523e0c5392a1a3878fbfacf6eddae1d5527609cbf042546a604c3f392a1
+#20 exporting manifest sha256:74dd9523e0c5392a1a3878fbfacf6eddae1d5527609cbf042546a604c3f392a1 0.0s done
+#20 exporting config sha256:c53f1f794f03b7a2ed5124b9d448b722c4ccc983a4ed2f88f05843e4e979a7ab 0.0s done
+#20 exporting attestation manifest sha256:6c8fa51bfcc192a1c2817a41ea9355bf40a6de8c2d4f458852b142eee96b6112 0.0s done
+#20 exporting manifest list sha256:6110af3850f940af51ffb90602e20781d54aa43ad41f4739e13ef7f5b137a4d5 0.0s done
+#20 naming to docker.io/library/v3live19239nop-verify:latest
+#20 naming to docker.io/library/v3live19239nop-verify:latest done
+#20 unpacking to docker.io/library/v3live19239nop-verify:latest 0.0s done
+#20 DONE 0.2s
+
+#21 resolving provenance for metadata file
+#21 DONE 0.0s
+
+## Oracle Reference Solution
+- runner: live_docker_compose
+- verify_rc: 0
+- live_pg_proof:
+5
+190
+- live_redis_proof:
+1
+total_commands_processed:28
+keyspace_hits:2
+keyspace_misses:3
+- tail:
+ainer v3live19239oracle-api-1 Waiting 
+ Container v3live19239oracle-db-1 Waiting 
+ Container v3live19239oracle-cache-1 Waiting 
+ Container v3live19239oracle-api-1 Healthy 
+ Container v3live19239oracle-cache-1 Healthy 
+ Container v3live19239oracle-db-1 Healthy 
+ Container v3live19239oracle-verify-run-0f99ebaebfb0 Creating 
+ Container v3live19239oracle-verify-run-0f99ebaebfb0 Created
+--- STDOUT ---
+f6f4743cf 0.0s done
+#20 exporting attestation manifest sha256:e823c52a0ac64c775f0455dc915976e44a6038cb0da971e6e7740c07285f8b4e 0.0s done
+#20 exporting manifest list sha256:3fb17e4d6f85d48741f73b38353716228b25496ebfb421e77b4e813a1cbb3eb8 0.0s done
+#20 naming to docker.io/library/v3live19239oracle-verify:latest
+#20 naming to docker.io/library/v3live19239oracle-verify:latest done
+#20 unpacking to docker.io/library/v3live19239oracle-verify:latest done
+#20 DONE 0.2s
+
+#21 resolving provenance for metadata file
+#21 DONE 0.0s
+{"api": {"health": {"status": "ok", "units": 96, "wards": 12}, "ready_status": "ready"}, "cache": {"catalog_cache_keys": 1, "ping": true}, "database": {"blood_units": 96, "crossmatches": 80, "custody_ledger": 1, "reservations": 1, "u0001_status": "AVAILABLE", "wards": 12}, "result": "PASS", "workflow": {"conflict_refusal": 409, "custody_id": "CUS-c8f48db34c2d", "expired_refusal": 403, "incompatible_refusal": 422, "reservation_id": "RES-2e8759cec85e", "unit_id": "U-0007"}}
+
+## Alternative Independent Solution
+- runner: live_docker_compose
+- verify_rc: 0
+- tail:
+9alt-verify Built 
+ Container v3live19239alt-db-1 Waiting 
+ Container v3live19239alt-cache-1 Waiting 
+ Container v3live19239alt-api-1 Waiting 
+ Container v3live19239alt-api-1 Healthy 
+ Container v3live19239alt-cache-1 Healthy 
+ Container v3live19239alt-db-1 Healthy 
+ Container v3live19239alt-verify-run-924d140b5a5c Creating 
+ Container v3live19239alt-verify-run-924d140b5a5c Created
+--- STDOUT ---
+ting config sha256:ad89dc9de23ada2e7b71c7457f6765e2496ff6fd9bdbd24c0845969e8c978887 0.0s done
+#20 exporting attestation manifest sha256:8aee312e26411c7f3e720c9284bba958f49d9de6a510a064628b89e54c56d412 0.0s done
+#20 exporting manifest list sha256:b1c116b633bbf7566e4ed03e10e14a2e280b52f95e7467e9e9145b6bf62a3fb6 0.0s done
+#20 naming to docker.io/library/v3live19239alt-verify:latest done
+#20 unpacking to docker.io/library/v3live19239alt-verify:latest done
+#20 DONE 0.1s
+
+#21 resolving provenance for metadata file
+#21 DONE 0.0s
+{"api": {"health": {"status": "ok", "units": 96, "wards": 12}, "ready_status": "ready"}, "cache": {"catalog_cache_keys": 1, "ping": true}, "database": {"blood_units": 96, "crossmatches": 80, "custody_ledger": 0, "reservations": 0, "u0001_status": "AVAILABLE", "wards": 12}, "result": "PASS", "workflow": {"conflict_refusal": 409, "custody_id": "LED-f810964f0e", "expired_refusal": 403, "incompatible_refusal": 422, "reservation_id": "RSV-6d150eddfb", "unit_id": "U-0007"}}
