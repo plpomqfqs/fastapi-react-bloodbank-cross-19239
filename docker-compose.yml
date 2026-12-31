@@ -6,6 +6,8 @@ services:
     environment:
       DATABASE_URL: postgresql://bloodbank:bloodbank-local@db:5432/bloodbank
       REDIS_URL: redis://cache:6379/0
+    volumes:
+      - ./workspace/backend:/app/backend:ro
     depends_on:
       db:
         condition: service_healthy
