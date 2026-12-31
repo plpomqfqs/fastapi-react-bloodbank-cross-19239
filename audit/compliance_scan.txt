@@ -1,5 +1,5 @@
 Compliance scan for fastapi_react_bloodbank_cross_19239
-generated_at: 2026-12-31T04:31:34.449195+00:00
+generated_at: 2026-12-31T07:11:27.870579+00:00
 files_scanned: 78
 secret_pattern_hits: 0
 copyleft_manifest_hits: 0
